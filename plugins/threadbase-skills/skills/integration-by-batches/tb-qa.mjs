@@ -98,7 +98,7 @@ export function bootstrap(gh, { dryRun = false } = {}) {
     if (project.repositories.includes(`${gh.owner}/${repo}`)) report.existing.push(`link ${repo}`);
     else act(`link ${repo}`, () => gh.linkRepo(project.id, repo));
     for (const [name, color, description] of LABELS) {
-      if (!dryRun && gh.ensureLabel(repo, name, color, description)) report.created.push(`label ${name} in ${repo}`);
+      if (!gh.hasLabel(repo, name)) act(`label ${name} in ${repo}`, () => gh.ensureLabel(repo, name, color, description));
     }
   }
   for (const want of FIELDS) {

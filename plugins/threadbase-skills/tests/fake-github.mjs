@@ -37,6 +37,7 @@ export function fakeGitHub() {
       return copy(find(repo, n));
     },
     addLabels: (repo, n, labels) => find(repo, n).labels.push(...labels),
+    hasLabel: (repo, name) => db.labels.has(`${repo}:${name}`),
     ensureLabel(repo, name) {
       const had = db.labels.has(`${repo}:${name}`);
       db.labels.add(`${repo}:${name}`);

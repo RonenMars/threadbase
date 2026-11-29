@@ -380,6 +380,13 @@ test("the client reads real response shapes", () => {
     },
   });
   fails(() => missing.getIssue(M, 1), 1);
+  assert.equal(missing.hasLabel(M, "user-facing"), false);
+
+  seen.length = 0;
+  const labelled = client(() => ({ name: "user-facing" }));
+  assert.equal(labelled.hasLabel(M, "user-facing"), true);
+  assert.equal(labelled.ensureLabel(M, "user-facing", "0e8a16", "d"), false);
+  assert.ok(seen.every((c) => c.args.includes("GET") && !c.input), "an existing label is only read");
 });
 
 // Seen live: the issue list trails a create by a few seconds.
@@ -430,4 +437,14 @@ test("retiring a deployment takes the batch off the testing stages", () => {
   approve(log, "S1", key);
   publish(w.gh, live, { logPath: log, stage: "Validated" });
   assert.equal(publish(w.gh, retired, { logPath: log }).stage, "Validated", "an approval of what was tested stands");
+});
+
+test("the bootstrap preview lists the labels it would create", () => {
+  const w = fakeGitHub();
+  bootstrap(w.gh);
+  assert.deepEqual(bootstrap(w.gh, { dryRun: true }).created, [], "existing labels are not listed");
+  w.db.labels.delete(`${S}:user-facing`);
+  w.db.writes.length = 0;
+  assert.deepEqual(bootstrap(w.gh, { dryRun: true }).created, [`label user-facing in ${S}`]);
+  assert.deepEqual(w.db.writes, []);
 });

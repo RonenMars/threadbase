@@ -94,8 +94,9 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
     createIssue: (repo, { title, body, labels }) => toIssue(repo, rest("POST", `${repoPath(repo)}/issues`, { title, body, labels })),
     updateIssue: (repo, n, patch) => toIssue(repo, rest("PATCH", `${repoPath(repo)}/issues/${n}`, patch)),
     addLabels: (repo, n, labels) => rest("POST", `${repoPath(repo)}/issues/${n}/labels`, { labels }),
+    hasLabel: (repo, name) => Boolean(maybe(`${repoPath(repo)}/labels/${encodeURIComponent(name)}`)),
     ensureLabel(repo, name, color, description) {
-      if (maybe(`${repoPath(repo)}/labels/${encodeURIComponent(name)}`)) return false;
+      if (this.hasLabel(repo, name)) return false;
       rest("POST", `${repoPath(repo)}/labels`, { name, color, description });
       return true;
     },

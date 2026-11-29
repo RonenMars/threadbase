@@ -65,6 +65,8 @@ Expect to check these in the Project's web page:
 1. **Integration Pipeline** grouped by QA Stage: open the view, open its view menu, choose **Column by > QA Stage**, then **Save changes**.
 2. **A view the API refused:** **New view**, choose Board or Table, rename it, paste the filter from the table below, then **Save changes**.
 3. **GitHub's built-in `Status` field and project workflows** are not used or changed by the tool. `QA Stage` is the status; hide `Status` from views if it distracts.
+   A new Project can have GitHub's **Auto-close issue** workflow on, which acts on `Status`.
+   Turn it off under the Project's **Workflows** so that moving a card by `Status` does not close a QA issue.
 
 ## Fields and views
 
