@@ -185,9 +185,9 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
       });
     },
     // Only REST can set a board's column field at creation time.
+    // The docs say {user_id} here, but only the login works; the numeric id answers 404.
     createView(projectNumber, view) {
-      const userId = rest("GET", `users/${owner}`).id;
-      rest("POST", `users/${userId}/projectsV2/${projectNumber}/views`, view);
+      rest("POST", `users/${owner}/projectsV2/${projectNumber}/views`, view);
     },
     addItem: (projectId, contentId) =>
       gql(`mutation($projectId:ID!,$contentId:ID!){ addProjectV2ItemById(input:{projectId:$projectId,contentId:$contentId}){ item{ id } } }`, { projectId, contentId })

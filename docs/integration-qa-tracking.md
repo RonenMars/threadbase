@@ -7,9 +7,10 @@ There is no server, database or scheduled job.
 The tool is [`tb-qa.mjs`](../plugins/threadbase-skills/skills/integration-by-batches/tb-qa.mjs) in the shared `integration-by-batches` skill.
 Spec format, commands, exit codes, dependency rules and conflict handling are in [`github-tracking.md`](../plugins/threadbase-skills/skills/integration-by-batches/github-tracking.md).
 
-> **Not yet run against a real Project.**
-> Everything that touches the Project is tested only against an in-memory GitHub, as are resume, checkbox preservation, cycle detection and the guard against a duplicate on a quick retry.
-> Issue creation, a cross-repository blocked-by link and an unchanged repeat publish have run against real GitHub.
+> **Partly verified against real GitHub.**
+> On 2026-11-29, `bootstrap` set up the real Project (description, readme, repository links, labels, fields and views), and a repeat run created nothing.
+> Issue creation, a cross-repository blocked-by link and an unchanged repeat publish have run too.
+> Adding batches to the board and setting their fields, resume, checkbox preservation, cycle detection and the guard against a duplicate on a quick retry are tested only against an in-memory GitHub.
 
 ## Architecture and source of truth
 

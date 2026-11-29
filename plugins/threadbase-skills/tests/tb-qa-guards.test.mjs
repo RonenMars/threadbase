@@ -448,3 +448,19 @@ test("the bootstrap preview lists the labels it would create", () => {
   assert.deepEqual(bootstrap(w.gh, { dryRun: true }).created, [`label user-facing in ${S}`]);
   assert.deepEqual(w.db.writes, []);
 });
+
+// Seen live: the docs say {user_id}, but the numeric id answers 404 under users/…/projectsV2.
+test("a view is created under the owner's login", () => {
+  const calls = [];
+  const gh = createClient({
+    exec: (args, input) => {
+      calls.push({ args, input });
+      return JSON.stringify({ id: 7413072 });
+    },
+  });
+  gh.createView(2, { name: "Blocked", layout: "table" });
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].args.includes("users/RonenMars/projectsV2/2/views"), calls[0].args.join(" "));
+  assert.ok(calls[0].args.includes("POST"));
+  assert.deepEqual(JSON.parse(calls[0].input), { name: "Blocked", layout: "table" });
+});
