@@ -381,3 +381,35 @@ test("the client reads real response shapes", () => {
   });
   fails(() => missing.getIssue(M, 1), 1);
 });
+
+// Seen live: the issue list trails a create by a few seconds.
+test("a retry while the issue list lags does not create a duplicate", () => {
+  const w = world();
+  const log = newLog();
+  const create = w.gh.createIssue;
+  const list = w.gh.listQaIssues;
+  w.gh.createIssue = (...args) => {
+    create(...args);
+    throw new Error("connection reset after GitHub accepted the create");
+  };
+  assert.throws(() => publish(w.gh, mobileSpec(), { logPath: log, now: "2026-11-29T11:00:00.000Z" }), /connection reset/);
+  w.gh.createIssue = create;
+  w.gh.listQaIssues = () => [];
+  fails(() => publish(w.gh, mobileSpec(), { logPath: log, now: "2026-11-29T11:00:30.000Z" }), 5, /not listed yet/);
+  fails(() => publish(w.gh, mobileSpec(), { logPath: log, now: "2026-11-29T11:01:59.000Z" }), 5, /not listed yet/);
+  assert.equal(w.db.issues.length, 1);
+
+  w.gh.listQaIssues = list;
+  assert.equal(publish(w.gh, mobileSpec(), { logPath: log, now: "2026-11-29T11:02:30.000Z" }).issue, w.db.issues[0].number);
+  assert.equal(w.db.issues.length, 1);
+
+  // Past the window with nothing listed, the create evidently never happened.
+  const other = newLog();
+  w.gh.createIssue = () => {
+    throw new Error("refused");
+  };
+  const spec = mobileSpec({ batch: "B2" });
+  assert.throws(() => publish(w.gh, spec, { logPath: other, now: "2026-11-29T11:00:00.000Z" }), /refused/);
+  w.gh.createIssue = create;
+  assert.equal(publish(w.gh, spec, { logPath: other, now: "2026-11-29T11:02:01.000Z" }).action, "created");
+});

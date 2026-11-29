@@ -162,6 +162,9 @@ function appendLine(path, line) {
   appendFileSync(path, `${log && !log.endsWith("\n") ? "\n" : ""}${line}\n`);
 }
 
+// The issue list trails a create by a few seconds (seen live), so a quick retry cannot trust "not listed".
+const CREATE_SETTLE_MS = 2 * 60 * 1000;
+
 const sameBatch = (m, spec) => m && m.repo === spec.repo && m.run === spec.run && m.batch === spec.batch;
 
 function locate(gh, spec, log) {
@@ -359,6 +362,11 @@ export function publish(gh, spec, { logPath, stage, project: useProject = true, 
     let action = "unchanged";
     for (const [name, color, description] of LABELS) if (labels.includes(name)) gh.ensureLabel(spec.repo, name, color, description);
     if (!issue) {
+      const started = logLines(log, "qa_creating", spec.batch).filter((l) => l.includes(`/${spec.repo} `)).at(-1);
+      if (started && Date.parse(now) - Date.parse(started.split(" ").at(-1)) < CREATE_SETTLE_MS) {
+        throw new QaError("an issue create was started under two minutes ago and its issue is not listed yet; nothing written. Retry in two minutes.", 5);
+      }
+      appendLine(logPath, `qa_creating: ${spec.batch} ${gh.owner}/${spec.repo} ${now}`);
       saved = gh.createIssue(spec.repo, { title: toolTitle, body, labels });
       action = "created";
     } else {

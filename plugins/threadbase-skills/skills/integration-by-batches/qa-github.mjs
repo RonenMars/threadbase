@@ -86,7 +86,7 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
 
     // ----- issues -----
     getIssue: (repo, n) => toIssue(repo, rest("GET", `${repoPath(repo)}/issues/${n}`)),
-    // The list endpoint, not search: search indexing lags and a retry would create a duplicate.
+    // The list can trail a create by a few seconds; publish guards retries with a log line.
     listQaIssues: (repo) =>
       pages(`${repoPath(repo)}/issues?labels=tb-qa&state=all&creator=${owner}`)
         .filter((i) => !i.pull_request)
