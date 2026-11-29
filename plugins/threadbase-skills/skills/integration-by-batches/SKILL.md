@@ -25,6 +25,17 @@ Each repo's own `integration-by-batches` skill holds its QA targets, build and g
 10. **The tree QA saw is the tree that lands.** Every fix lives on its PR's branch before the batch is deployed. A fix that exists only on the integration branch, a cherry-pick past the tag, or a deploy run with `--force`, `--skip-tests` or a dirty tree is not QA of what will merge.
 11. **Every decision for the user goes through the question tool** (`AskUserQuestion`), with options and a recommendation: QA target, J-calls, freeze, push. A question in prose is missed between status lines.
 
+## Remote QA tracking
+
+Each batch is also a GitHub issue on one shared Project, so QA can be done and read away from this machine. `tb-qa.mjs`, beside this file, does all of it; [github-tracking.md](github-tracking.md) is the reference. Read it before the first publish.
+
+- **Checkpoints:** `publish` a spec (`$RUN_DIR/qa/<batch>.json`) when the plan is approved, then at each stage change; `pull` at the start of every QA conversation and every resumed session, before reading any result.
+- **The tool is the only writer.** No hand-written `gh` calls for batch issues or the Project.
+- **No tick, card stage or `/qa` comment authorizes a merge.** The `qa_verdict` line does, and only the user's answer to the freeze question creates it.
+- **If the user has ruled out pushing or public writes,** that wins over every checkpoint: use only `pull`, `report`, `check`, `publish --dry-run` and `deps` without `--apply`, and say the remote record is behind.
+- **A failed or refused tracking call is reported, never worked around** (conflict, gate, permission, sensitive content). If GitHub cannot be read, the remote state is unverified.
+- No `tb-qa.mjs` beside this file means the installed skill predates tracking: say so and run the batch from the local files.
+
 ## Step 0 — Read the world, in both repos
 
 ```bash
@@ -74,7 +85,11 @@ Keep a second file in `$RUN_DIR`, the **engineering log** (`<date>-batched-qa-lo
 
 Create the log and `$RUN_DIR/HANDOFF.md` (opened by a `## Kick-off` section, then goal, current step, next exact command) **before the first build command**, not after the first compaction. At the end of the run write the **summary** (`<date>-batched-qa-summary.md`) there too: batches and PRs in the order merged, how each conflict was resolved, what was and was not verified. A batch run spans days and several context resets; the files are the only state that survives them.
 
+When the plan is approved, write one spec per batch and `publish` it.
+
 ## Step 3 — Build the batch (local)
+
+`publish --stage Building` when a batch's build starts.
 
 Per `integration-branch`: fresh worktree at an **absolute path outside the repo**, `git fetch` immediately before the cut, push guard armed (`branch.<b>.pushRemote=no_push_integration_branch`), a real install in the worktree, **baseline on untouched `main` first**, PR heads fetched to `refs/integration/pr/<n>`, each PR rebased onto the tip then `merge --no-ff`, one at a time.
 
@@ -96,7 +111,8 @@ Typecheck, lint, and the full test suite on the baseline and on the batch; compa
 - **A cross-repo dependency is satisfied by a binary, not a merge:** it is met when the running counterpart contains it. Ask what is running before declaring a batch blocked.
 - **Pairs.** A pair is a server half plus a client half behind a capability flag, so the client is inert until the flag appears. QA the pair **both ways** — new client on old server, old client on new server. For paired fixes, QA the **degrade-gracefully half first, against the unfixed counterpart**; against the fixed one the symptom is gone before the guard runs. Land the server half afterwards.
 - **One checkpoint per pair batch, one approval for both halves.** Do not land one half while the other is untested.
-- Report: batch, target, tip SHA, PRs, what to test (the plan's scenarios), caveats. **Stop and wait.**
+- **Offer it for QA only after the deployment is verified** (the repo skill says how): add `build` to the spec and `publish --stage "Ready for QA"`.
+- Report: batch, target, tip SHA, PRs, what to test (the plan's scenarios), caveats, the issue link and build key. **Stop and wait.**
 - **Record the heads at deploy time,** one line per PR in log §10, full SHAs (`land-pr.sh` reads them):
 
   ```
@@ -107,11 +123,13 @@ Typecheck, lint, and the full test suite on the baseline and on the batch; compa
 
 ### Closing QA: the freeze
 
+Run `pull` first and put the remote results, unticked scenarios and conflicts in the question.
+
 QA ends with one `AskUserQuestion`, never with an inference from a quiet user or a "looks good" about one item:
 
 | Option | Effect |
 |---|---|
-| **Freeze and land** (record the verdict) | append `qa_verdict: <batch> approved <ISO time> build <run id/version> "<the user's words>"` to log §10, then Step 7 |
+| **Freeze and land** (record the verdict) | append `qa_verdict: <batch> approved <ISO time> build <run id/version> <build key> "<the user's words>"` to log §10, `publish --stage Validated`, then Step 7 |
 | **Fix first** | Step 6; the fix goes on its PR's branch, then rebuild, redeploy, new `qa_head` lines |
 | **Add a PR** | it goes to the **next** batch; a frozen batch takes nothing new |
 
@@ -125,10 +143,13 @@ Scope the verdict to what was tested. "Yes, it works" about one flow approves th
 4. **Mutation-check every guard test:** revert the fix, confirm red, restore. A test that cannot fail is deleted. Test at the layer where the mechanism lives.
 5. **A shared mock that degrades every dependency uniformly removes the asymmetry a bug lives in.** Model the healthy case explicitly.
 6. QA failure → nothing merges; diagnose, update the integration branch, rebuild, redeploy.
+7. Record it: add `knownIssues` and `publish --stage "Needs Fix"`. After the rebuild, publish the new `build`: old results move to history and the new build needs its own verdict.
 
 ## Step 7 — Land the batch (only on explicit approval)
 
 `main` is protected with strict status checks: **every merge makes every remaining PR `BEHIND`**, and another session may merge in the gap, so green-and-current can go stale *during CI*. Land with **`land-pr.sh`, beside this file**, one PR at a time in plan order, from the PR's own worktree. The script is the procedure; its header lists every flag and `RESULT=` word. Hand-rolled landing loops were rewritten four times and pushed `main`'s tip onto a PR branch once, closing the PR.
+
+**Before the first `land-pr.sh` of a batch,** run `publish --stage Landing`, then `deps --gate merge`. Either one exiting non-zero stops the landing; `land-pr.sh` does not check dependencies. After the last merge, record the squash SHAs under `release` and `publish --stage Merged`; use `Released` only once a published release contains them.
 
 1. **Preflight once before the first PR, and again before leaving any run unattended:** `land-pr.sh --preflight` (gh auth, SSH, a signed test commit, disk). A signer that needs a human stalls an overnight loop for hours; ask the user to unlock it before they leave, or stop the run.
 2. **Stacks:** retarget every child PR to `main` before its parent merges (`gh pr edit <child> --base main`). The script refuses with `CHILDREN` while any open PR is based on the branch.
@@ -154,6 +175,8 @@ For a pair, land in the pair's order and record both PR numbers, both squash SHA
 The dependabot trap: after `main` moves, a bot may rewrite its branch and retarget a newer or major version. `land-pr.sh` compares the PR's patch with the QA'd one and returns `HELD` on any difference; that hold is the answer, not something to route around.
 
 ## Step 8 — Next batch
+
+Run `deps --apply` for every open batch that depends on the one just landed or redeployed.
 
 Re-fetch `main`, **re-scan open PRs in both repos**, re-validate the next batch's plan (new PRs may now contend for its files — cost of delay compounds), rebuild it on the new `main`, repeat from Step 3.
 

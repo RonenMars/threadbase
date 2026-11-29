@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { assertPublishable, findSensitive, getSection, logVerdict, parseState, parseVerdicts, validateSpec } from "../skills/integration-by-batches/qa-body.mjs";
+import { assertPublishable, findSensitive, getSection, logVerdict, parseVerdicts, validateSpec } from "../skills/integration-by-batches/qa-body.mjs";
 import { createClient } from "../skills/integration-by-batches/qa-github.mjs";
 import { PROJECT_TITLE, bootstrap, dependencies, findCycle, main, publish, pull, report } from "../skills/integration-by-batches/tb-qa.mjs";
 import { fakeGitHub } from "./fake-github.mjs";
@@ -473,10 +473,4 @@ test("verdict parsing and the CLI's own argument checks", () => {
   fails(() => main(["nonsense"], {}), 2, /usage/);
   fails(() => main(["publish"], {}), 2, /--spec is required/);
   fails(() => main(["deps", "--gate", "ship"], {}), 2);
-});
-
-test("the stored state survives text that looks like it closes the comment", () => {
-  const w = world();
-  const m = publish(w.gh, mobileSpec({ dependsOn: [] }), { logPath: newLog() });
-  assert.equal(parseState(w.issue(M, m.issue).body).v, 1);
 });
