@@ -156,7 +156,7 @@ Both follow the shared skill's steps, with the repository skill's own build and 
 Pairing and streamer compatibility rules are unchanged; a needed backend is a recorded dependency.
 
 **Streamer:** publish the plan, build, confirm the target with the user, deploy locally or to the demo app, verify the reported version, then publish `Ready for QA`.
-After restoring or replacing that deployment, publish the build as retired.
+After restoring or replacing that deployment, publish the build as retired, which also takes the card out of `Ready for QA` or `In QA`.
 
 In both, a pass leads to the freeze question.
 Only the user's answer creates the approval, and landing still goes through `land-pr.sh` with its own confirmation.

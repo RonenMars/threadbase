@@ -153,7 +153,7 @@ A new build gets a new key. Old ticks, notes and verdicts move to the issue's hi
 A tick carries only when all of this holds: `changedFrom` is the previous sha, the platforms are unchanged, every path in `changedPaths` belongs to some scenario, none belongs to this one, and its wording is unchanged.
 When in doubt, leave out `changedPaths`; everything is then retested.
 
-Streamer: after restoring or replacing the QA deployment, publish the batch again with `build.retired: true`, so no dependent batch counts it as available.
+Streamer: after restoring or replacing the QA deployment, publish the batch again with `build.retired: true`, so no dependent batch counts it as available. A card in `Ready for QA` or `In QA` then moves back to `Building`.
 
 ## Dependencies
 

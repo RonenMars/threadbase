@@ -413,3 +413,21 @@ test("a retry while the issue list lags does not create a duplicate", () => {
   w.gh.createIssue = create;
   assert.equal(publish(w.gh, spec, { logPath: other, now: "2026-11-29T11:02:01.000Z" }).action, "created");
 });
+
+test("retiring a deployment takes the batch off the testing stages", () => {
+  const w = world();
+  const log = newLog();
+  const live = streamerSpec({ build: streamerBuild() });
+  const retired = streamerSpec({ build: streamerBuild(sha("b"), { retired: true }) });
+  for (const stage of ["Ready for QA", "In QA"]) {
+    publish(w.gh, live, { logPath: log, stage });
+    assert.equal(publish(w.gh, live, { logPath: log }).stage, stage, "a live deployment keeps its stage");
+    const r = publish(w.gh, retired, { logPath: log });
+    assert.equal(r.stage, "Building", stage);
+    assert.equal(w.stage(w.issue(S, r.issue).nodeId), "Building");
+  }
+  const key = publish(w.gh, live, { logPath: log, stage: "Ready for QA" }).build;
+  approve(log, "S1", key);
+  publish(w.gh, live, { logPath: log, stage: "Validated" });
+  assert.equal(publish(w.gh, retired, { logPath: log }).stage, "Validated", "an approval of what was tested stands");
+});

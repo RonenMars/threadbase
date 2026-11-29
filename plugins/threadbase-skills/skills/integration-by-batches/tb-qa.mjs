@@ -315,7 +315,9 @@ export function publish(gh, spec, { logPath, stage, project: useProject = true, 
     const current = item?.stage ?? null;
     const last = current ?? prior?.stage?.to ?? null;
     const rebuilt = merge.newBuild && Boolean(prior?.build);
-    const target = stage ?? (!issue ? "Queued" : rebuilt && ACTIVE_QA.includes(last) ? "Building" : (last ?? "Queued"));
+    // A rebuild voids the offer and the approval; a retired deployment voids only the offer to test.
+    const stale = (rebuilt && ACTIVE_QA.includes(last)) || (spec.build?.retired && ["Ready for QA", "In QA"].includes(last));
+    const target = stage ?? (!issue ? "Queued" : stale ? "Building" : (last ?? "Queued"));
     const movedByHand = Boolean(prior?.stage) && current !== null && current !== prior.stage.to && current !== prior.stage.from;
     // byHand is remembered, or one routine republish would turn the hold into the tool's own stage.
     const heldByHand = HOLD_STAGES.includes(current) && (movedByHand || Boolean(prior?.stage?.byHand && prior.stage.to === current));
