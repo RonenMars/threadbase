@@ -8,13 +8,17 @@ import { parseArgs } from "node:util";
 import {
   QaError, REPOS, SCOPES, STAGES, assertPublishable, buildIdentity, getSection, hash, logLines, logVerdict,
   mergeBody, ownPrs, parseChecklist, parseMarker, parseState, parseVerdicts, validateSpec, verifyBuild, withState,
+  REPO_INFO, unnumberedTitle, waveId, waveRunId, waveTitle,
 } from "./qa-body.mjs";
 import { createClient } from "./qa-github.mjs";
 
-export const PROJECT_TITLE = "Threadbase — Integration & QA";
+export const PROJECT_TITLE = "Threadbase — ThreadWaves";
+// A board with an old title is still the board: creating a second one would split the record.
+export const LEGACY_PROJECT_TITLES = ["Threadbase — Integration & QA"];
 const ACTIVE_QA = ["Ready for QA", "In QA", "Validated", "Landing"];
 const HOLD_STAGES = ["Needs Fix", "Blocked", "Cancelled"];
-const STAGE_COLORS = ["GRAY", "YELLOW", "RED", "BLUE", "PURPLE", "ORANGE", "GREEN", "YELLOW", "GREEN", "GREEN", "GRAY"];
+// In STAGES order. Applies to new options only: bootstrap never recolors a board.
+const STAGE_COLORS = ["GRAY", "BLUE", "RED", "PURPLE", "YELLOW", "RED", "GREEN", "ORANGE", "PINK", "GREEN", "GRAY"];
 
 const option = (name, color) => ({ name, color, description: "" });
 export const FIELDS = [
@@ -25,23 +29,65 @@ export const FIELDS = [
 ];
 
 const owned = (owner, repo) => `repo:${owner}/${repo}`;
+const openIn = (owner, repo) => `${owned(owner, repo)} -qa-stage:Merged,Released,Cancelled`;
+// `legacy` is the name an older board gave the same view.
 export const views = (owner) => [
-  { name: "Integration Pipeline", layout: "board", filter: "", columnBy: "QA Stage" },
-  { name: "Mobile QA", layout: "table", filter: `${owned(owner, "threadbase-mobile")} -qa-stage:Merged,Released,Cancelled` },
-  { name: "Streamer QA", layout: "table", filter: `${owned(owner, "threadbase-streamer")} -qa-stage:Merged,Released,Cancelled` },
-  { name: "Ready for Testing", layout: "table", filter: 'qa-stage:"Ready for QA","In QA"' },
-  { name: "Blocked", layout: "table", filter: "qa-stage:Blocked" },
-  { name: "Release Preview", layout: "table", filter: "label:user-facing -qa-stage:Released,Cancelled" },
-  { name: "History", layout: "table", filter: "qa-stage:Merged,Released,Cancelled" },
+  { name: "Wave Pipeline", legacy: "Integration Pipeline", layout: "board", filter: "", columnBy: "QA Stage" },
+  { name: "Active Waves", layout: "table", filter: "-qa-stage:Queued,Merged,Released,Cancelled" },
+  { name: "Mobile Waves", legacy: "Mobile QA", layout: "table", filter: openIn(owner, "threadbase-mobile") },
+  { name: "Streamer Waves", legacy: "Streamer QA", layout: "table", filter: openIn(owner, "threadbase-streamer") },
+  { name: "Ready for Validation", legacy: "Ready for Testing", layout: "table", filter: 'qa-stage:"Ready for QA","In QA"' },
+  { name: "Blocked Waves", legacy: "Blocked", layout: "table", filter: "qa-stage:Blocked" },
+  { name: "Upcoming Waves", legacy: "Release Preview", layout: "table", filter: 'label:"threadwave:preview" -qa-stage:Released,Cancelled' },
+  { name: "Wave History", legacy: "History", layout: "table", filter: "qa-stage:Merged,Released,Cancelled" },
 ];
 const VIEW_FIELDS = ["Title", "Repository", "QA Stage", "QA Scope", "Integration Run", "Build"];
 
+// tb-qa is how records are found; the threadwave labels are for people and filters.
 const LABELS = [
   ["tb-qa", "5319e7", "Integration batch QA record (managed by tb-qa)"],
-  ["user-facing", "0e8a16", "Changes something a user will notice"],
+  ["threadwave", "5319e7", "A ThreadWave record"],
+  ["threadwave:run", "c5b3f0", "A Wave Run"],
+  ["threadwave:finding", "d73a4a", "A Wave Finding"],
+  ["threadwave:dependency", "fbca04", "A Wave Dependency tracker"],
+  ...Object.values(REPO_INFO).map((r) => [r.label, "1d76db", `ThreadWave for ${r.name}`]),
+  ["threadwave:cross-repo", "0e7490", "A ThreadWave that spans repositories"],
+  ["threadwave:preview", "0e8a16", "Shown in Upcoming Waves: changes something a user will notice"],
 ];
+/** Whether a repository needs the label: another repository's own label is noise there. */
+const belongs = (repo, label) => !Object.entries(REPO_INFO).some(([name, r]) => r.label === label && name !== repo);
 
-const README = `Integration batches and manual QA for Threadbase Mobile and Streamer.
+function waveLabels(spec) {
+  const crossRepo = spec.scope === "Paired" || Boolean(spec.dependsOn?.length) || Boolean(spec.prs?.some((p) => p.repo && p.repo !== spec.repo));
+  return [
+    "tb-qa",
+    "threadwave",
+    REPO_INFO[spec.repo].label,
+    ...(spec.kind === "availability" ? ["threadwave:dependency"] : []),
+    ...(crossRepo ? ["threadwave:cross-repo"] : []),
+    ...(spec.userFacing ? ["threadwave:preview"] : []),
+  ];
+}
+
+const DESCRIPTION = "AI-orchestrated integration, cross-repository coordination, quality validation, and release readiness across the Threadbase ecosystem.";
+const README = `## ThreadWaves
+
+Sequential integration. Coordinated validation.
+
+See what's next for Threadbase.
+Follow upcoming ThreadWaves as new features, improvements, and fixes progress through integration and validation before release.
+
+- **Coming in the next wave:** stages Queued, Building and Blocked.
+- **Currently being validated:** stages Ready for QA through Merged. Validated and merged changes are not released yet.
+- **Recently shipped:** stage Released only.
+
+Each card is an issue; its body holds the Wave Validation checklist and the Wave Build under test.
+The QA Stage field is the status.
+No card, checkbox or stage authorizes a merge or a deployment.`;
+
+// The text older bootstraps wrote. --rename replaces it only while it is still exactly this.
+const OLD_DESCRIPTION = "Threadbase integration batches and manual QA";
+const OLD_README = `Integration batches and manual QA for Threadbase Mobile and Streamer.
 Each card is an issue; its body holds the checklist and the build under test.
 QA Stage is the status. Ready for QA, Validated, Merged and Released mean different things, and nothing before Released is available to users.
 No card, checkbox or stage authorizes a merge.`;
@@ -49,8 +95,11 @@ No card, checkbox or stage authorizes a merge.`;
 // ---------- project ----------
 
 function findProject(gh) {
-  const found = gh.findProjects(PROJECT_TITLE);
-  if (found.length > 1) throw new QaError(`${found.length} open projects are titled "${PROJECT_TITLE}"; close or rename all but one`, 5);
+  const titles = [PROJECT_TITLE, ...LEGACY_PROJECT_TITLES];
+  const found = titles.flatMap((title) => gh.findProjects(title));
+  if (found.length > 1) {
+    throw new QaError(`${found.length} open projects are titled ${titles.map((t) => `"${t}"`).join(" or ")}; close or rename all but one`, 5);
+  }
   return found[0] ?? null;
 }
 
@@ -77,7 +126,7 @@ function setStageAndFields(gh, project, itemId, values) {
   }
 }
 
-export function bootstrap(gh, { dryRun = false } = {}) {
+export function bootstrap(gh, { dryRun = false, rename = false } = {}) {
   const report = { created: [], existing: [], manual: [], warnings: [] };
   let found = findProject(gh);
   if (!found) {
@@ -92,12 +141,26 @@ export function bootstrap(gh, { dryRun = false } = {}) {
     if (!dryRun) fn();
   };
   if (!project.shortDescription && !project.readme) {
-    act("description and readme", () => gh.updateProject(project.id, { shortDescription: "Threadbase integration batches and manual QA", readme: README }));
+    act("description and readme", () => gh.updateProject(project.id, { shortDescription: DESCRIPTION, readme: README }));
+  }
+  if (LEGACY_PROJECT_TITLES.includes(project.title)) {
+    if (!rename) {
+      report.warnings.push(`the project is still titled "${project.title}" and is used as is; bootstrap --rename changes its title, description and README on GitHub`);
+    } else {
+      const untouched = (now, old) => !now || hash(now) === hash(old);
+      act(`rename project "${project.title}" to "${PROJECT_TITLE}"`, () =>
+        gh.updateProject(project.id, {
+          title: PROJECT_TITLE,
+          ...(untouched(project.shortDescription, OLD_DESCRIPTION) ? { shortDescription: DESCRIPTION } : {}),
+          ...(untouched(project.readme, OLD_README) ? { readme: README } : {}),
+        }),
+      );
+    }
   }
   for (const repo of REPOS) {
     if (project.repositories.includes(`${gh.owner}/${repo}`)) report.existing.push(`link ${repo}`);
     else act(`link ${repo}`, () => gh.linkRepo(project.id, repo));
-    for (const [name, color, description] of LABELS) {
+    for (const [name, color, description] of LABELS.filter(([name]) => belongs(repo, name))) {
       if (!gh.hasLabel(repo, name)) act(`label ${name} in ${repo}`, () => gh.ensureLabel(repo, name, color, description));
     }
   }
@@ -121,11 +184,13 @@ export function bootstrap(gh, { dryRun = false } = {}) {
     report.manual.push(
       `View "${v.name}" (${why}): New view > ${v.layout === "board" ? "Board" : "Table"}, rename it, ${v.columnBy ? `View menu > Column by > ${v.columnBy}, ` : ""}set the filter to \`${v.filter || "(none)"}\`, then Save changes.`,
     );
+  const findView = (want) => project.views.find((v) => v.name === want.name) ?? project.views.find((v) => v.name === want.legacy);
   for (const want of views(gh.owner)) {
-    const have = project.views.find((v) => v.name === want.name);
+    const have = findView(want);
     if (have) {
       report.existing.push(`view ${want.name}`);
-      if (have.filter !== want.filter) report.warnings.push(`view "${want.name}" has a different filter than the default; left as is`);
+      if (have.name !== want.name) report.manual.push(`View "${have.name}": rename it to "${want.name}" in the UI (the API cannot rename a view).`);
+      if (have.filter !== want.filter) report.warnings.push(`view "${have.name}" has a different filter than the default \`${want.filter || "(none)"}\`; left as is`);
       continue;
     }
     report.created.push(`view ${want.name}`);
@@ -145,8 +210,8 @@ export function bootstrap(gh, { dryRun = false } = {}) {
   if (!dryRun) {
     project = gh.getProject(found.id);
     for (const want of views(gh.owner).filter((v) => v.columnBy)) {
-      const have = project.views.find((v) => v.name === want.name);
-      if (have && !have.columnBy.includes(want.columnBy)) report.manual.push(`View "${want.name}": View menu > Column by > ${want.columnBy}, then Save changes.`);
+      const have = findView(want);
+      if (have && !have.columnBy.includes(want.columnBy)) report.manual.push(`View "${have.name}": View menu > Column by > ${want.columnBy}, then Save changes.`);
     }
   }
   if (project.public) report.warnings.push("the project is PUBLIC");
@@ -281,16 +346,21 @@ export function stageProblems(gh, spec, stage, { log, key, verdicts }) {
   return why;
 }
 
+function waveNames(spec, number, build) {
+  const wave = number ? waveId(spec.repo, number) : null;
+  return { wave, waveRun: waveRunId(spec.run), revision: wave && build ? `${wave}/R${build.n}` : null };
+}
+
 export function publish(gh, spec, { logPath, stage, project: useProject = true, keepRemote = [], overwrite = [], dryRun = false, now = new Date().toISOString() } = {}) {
   validateSpec(spec);
   if (!logPath) throw new QaError("--log is required: the run log holds the issue reference and any approval", 2);
   if (stage && !STAGES.includes(stage)) throw new QaError(`unknown stage "${stage}"`, 2);
   const log = readLog(logPath);
   const project = useProject ? loadProject(gh) : null;
-  const toolTitle = `[QA] ${spec.batch}: ${spec.title}`;
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const issue = locate(gh, spec, log);
+    const toolTitle = waveTitle(spec, issue?.number);
     const { verdicts } = parseVerdicts(issue ? gh.listComments(spec.repo, issue.number) : [], gh.owner);
     const prior = issue ? parseState(issue.body) : null;
     const merge = mergeBody({
@@ -353,13 +423,14 @@ export function publish(gh, spec, { logPath, stage, project: useProject = true, 
       merge.state.stage = { from: current, to: target, ...(heldByHand && target === current ? { byHand: true } : {}) };
     }
     if (target !== "Blocked") delete merge.state.autoBlocked;
-    const titleIsOurs = !issue || hash(issue.title) === prior?.title;
-    if (titleIsOurs) merge.state.title = hash(toolTitle);
+    // The stored hash is of the unnumbered title, so a create whose retitle failed is still ours.
+    const titleIsOurs = !issue || [issue.title, unnumberedTitle(issue.title)].some((t) => hash(t) === prior?.title);
+    if (titleIsOurs) merge.state.title = hash(waveTitle(spec));
     const body = withState(merge.body, merge.state);
     const summary = { repo: spec.repo, stage: target, build: merge.state.build?.key ?? null, resetTests: merge.resetTests };
-    if (dryRun) return { ...summary, dryRun: true, issue: issue?.number ?? null, body };
+    if (dryRun) return { ...summary, ...waveNames(spec, issue?.number, merge.state.build), dryRun: true, issue: issue?.number ?? null, body };
 
-    const labels = ["tb-qa", ...(spec.userFacing ? ["user-facing"] : [])];
+    const labels = waveLabels(spec);
     let saved = issue;
     let action = "unchanged";
     for (const [name, color, description] of LABELS) if (labels.includes(name)) gh.ensureLabel(spec.repo, name, color, description);
@@ -392,6 +463,8 @@ export function publish(gh, spec, { logPath, stage, project: useProject = true, 
       if (previous !== line && !(itemId === "none" && previous?.includes(`#${saved.number} `))) appendLine(logPath, line);
     };
     record(item?.itemId ?? "none");
+    // The number exists only now. If this write fails, the next publish finds the issue and retitles it.
+    if (action === "created") saved = gh.updateIssue(spec.repo, saved.number, { title: waveTitle(spec, saved.number) });
 
     if (upstreams.length) {
       const existing = gh.listBlockedBy(spec.repo, saved.number).map((b) => b.id);
@@ -412,7 +485,7 @@ export function publish(gh, spec, { logPath, stage, project: useProject = true, 
     if (["Released", "Cancelled"].includes(target) && saved.state === "open") {
       gh.updateIssue(spec.repo, saved.number, { state: "closed", state_reason: target === "Released" ? "completed" : "not_planned" });
     }
-    return { ...summary, action, issue: saved.number, url: saved.url, itemId, project: project ? project.url : "not updated (--no-project)" };
+    return { ...summary, ...waveNames(spec, saved.number, merge.state.build), action, issue: saved.number, url: saved.url, itemId, project: project ? project.url : "not updated (--no-project)" };
   }
   throw new QaError("the issue body keeps changing while publishing; retry when the edits stop", 5);
 }
@@ -523,6 +596,7 @@ export function pull(gh, spec, { logPath, project: useProject = true } = {}) {
     if (!known.includes(`${v.url}\n`)) appendLine(logPath, `qa_remote: ${spec.batch} ${v.result} ${v.key} ${v.at} ${v.url}`);
   }
   return {
+    ...waveNames(spec, issue.number, state.build),
     issue: { number: issue.number, url: issue.url, state: issue.state },
     stage,
     build: { key: key ?? null, local: buildState },
@@ -561,7 +635,7 @@ export function report(gh, { run, project: useProject = true } = {}) {
 // ---------- CLI ----------
 
 const USAGE = `usage: node tb-qa.mjs <command>
-  bootstrap [--dry-run]
+  bootstrap [--dry-run] [--rename]
   publish --spec <batch.json> --log <run-log.md> [--stage <QA Stage>] [--keep-remote <section>]
           [--overwrite <section|stage|build>] [--no-project] [--dry-run]
   pull    --spec <batch.json> --log <run-log.md> [--no-project]
@@ -583,6 +657,7 @@ export function main(argv, gh = createClient()) {
       apply: { type: "boolean" },
       "dry-run": { type: "boolean" },
       "no-project": { type: "boolean" },
+      rename: { type: "boolean" },
       "keep-remote": { type: "string", multiple: true },
       overwrite: { type: "string", multiple: true },
     },
@@ -594,7 +669,7 @@ export function main(argv, gh = createClient()) {
   };
   const common = { logPath: v.log, project: !v["no-project"] };
   if (v.gate && !["qa", "merge", "release"].includes(v.gate)) throw new QaError("--gate must be qa, merge or release", 2);
-  if (command === "bootstrap") return bootstrap(gh, { dryRun: v["dry-run"] });
+  if (command === "bootstrap") return bootstrap(gh, { dryRun: v["dry-run"], rename: v.rename });
   if (command === "publish") {
     return publish(gh, spec(), { ...common, stage: v.stage, dryRun: v["dry-run"], keepRemote: v["keep-remote"], overwrite: v.overwrite });
   }

@@ -24,7 +24,7 @@ test("1 first bootstrap creates a private project, links, fields, labels and vie
   assert.deepEqual(p.repositories, [`RonenMars/${M}`, `RonenMars/${S}`]);
   assert.deepEqual(p.fields.map((f) => f.name).slice(2), ["QA Stage", "Integration Run", "Build", "QA Scope"]);
   assert.equal(p.fields.find((f) => f.name === "QA Stage").options.length, 11);
-  assert.deepEqual(p.views.map((v) => v.name), ["Integration Pipeline", "Mobile QA", "Streamer QA", "Ready for Testing", "Blocked", "Release Preview", "History"]);
+  assert.deepEqual(p.views.map((v) => v.name), ["Wave Pipeline", "Active Waves", "Mobile Waves", "Streamer Waves", "Ready for Validation", "Blocked Waves", "Upcoming Waves", "Wave History"]);
   assert.deepEqual(p.views[0].columnBy, ["QA Stage"]);
   assert.ok(w.db.labels.has(`${S}:tb-qa`));
   assert.deepEqual(result.manual, []);
@@ -54,7 +54,7 @@ test("2b a refused view becomes a manual step; dry run writes nothing", () => {
   const w = fakeGitHub();
   w.db.fail.set("createView", new Error("HTTP 404"));
   const result = bootstrap(w.gh);
-  assert.equal(result.manual.length, 7);
+  assert.equal(result.manual.length, 8);
   assert.match(result.manual[0], /Column by > QA Stage/);
 });
 
@@ -68,7 +68,7 @@ test("3-6 mobile and streamer batch issues land in one project with fields set",
   const mi = w.issue(M, m.issue);
   assert.match(mi.body, /^<!-- tb-qa:repo=threadbase-mobile;run=2026-11-29_12-00;batch=B1 -->/);
   assert.match(mi.body, /- \[ \] `T1` Open a session \*\*Expected:\*\* the status chip shows/);
-  assert.deepEqual(mi.labels, ["tb-qa", "user-facing"]);
+  assert.deepEqual(mi.labels, ["tb-qa", "threadwave", "threadwave:mobile", "threadwave:cross-repo", "threadwave:preview"]);
   assert.match(mi.body, /A result is not permission to merge|there is no build yet/);
   assert.match(w.issue(S, s.issue).body, /Deployed version: `1\.156\.0\+bbbbbbb`/);
   assert.equal(w.db.items.length, 2);

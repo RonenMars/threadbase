@@ -1,11 +1,14 @@
 ---
 name: integration-by-batches
-description: Group a repo's open PRs by shared topic into independently testable batches of related PRs, build one local integration branch per batch, validate it, deploy it for QA, STOP for explicit QA approval, then land that batch's PRs one at a time (rebase + squash) before starting the next batch. Use when the user says "batch the open PRs", "integrate in batches", "group the PRs and QA each group", "bulk process the PRs", or when one big integration branch would make a QA failure impossible to attribute. Sibling of `integration-branch` (one branch, all PRs); this one trades breadth for attribution. Repo-specific QA targets and landing details live in each repo's own skill.
+description: ThreadWave integration and validation. Group a repo's open PRs by shared topic into independently testable batches of related PRs, build one local integration branch per batch, validate it, deploy it for QA, STOP for explicit QA approval, then land that batch's PRs one at a time (rebase + squash) before starting the next batch. Use when the user says "batch the open PRs", "integrate in batches", "group the PRs and QA each group", "bulk process the PRs", asks to plan, start, rebuild, validate or report on a ThreadWave or Wave Run, or when one big integration branch would make a QA failure impossible to attribute. Sibling of `integration-branch` (one branch, all PRs); this one trades breadth for attribution. Repo-specific QA targets and landing details live in each repo's own skill.
 ---
 
-# Integration by batches (shared core)
+# ThreadWave: integration by batches (shared core)
 
 `integration-branch` merges *every* PR into one branch. When QA finds a defect in that branch you cannot say which PR caused it. This skill cuts the open PRs into **batches of related PRs**, QAs each batch alone, and lands it before the next one starts.
+
+This method is **ThreadWave**: a batch is a ThreadWave, and one run of this skill is a Wave Run.
+Read [threadwave.md](threadwave.md) when the user uses a Wave term, and before writing any title, label or text that others will read.
 
 Reuse `integration-branch` for the mechanics it already proves (worktree, push guard, per-PR rebase + `merge --no-ff`, sweeps, cleanup). This file states what differs.
 

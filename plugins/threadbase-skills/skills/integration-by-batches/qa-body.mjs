@@ -9,7 +9,23 @@ export const STAGES = [
 export const SCOPES = ["CI only", "Device", "Streamer", "Paired"];
 export const LEVELS = ["advisory", "qa", "merge", "release"];
 export const CONDITIONS = ["deployed", "merged", "released"];
-export const REPOS = ["threadbase-mobile", "threadbase-streamer"];
+// A new component repository is one entry here.
+export const REPO_INFO = {
+  "threadbase-mobile": { code: "M", name: "Mobile", label: "threadwave:mobile" },
+  "threadbase-streamer": { code: "S", name: "Streamer", label: "threadwave:streamer" },
+};
+export const REPOS = Object.keys(REPO_INFO);
+
+// ---------- ThreadWave names (threadwave.md) ----------
+// Display only: markers, state, run-log lines, field names and build keys keep their tb-qa forms.
+
+// GitHub's issue number is the allocator: atomic, stable across retries, never counted by us.
+export const waveId = (repo, number) => `TW-${REPO_INFO[repo].code}${number}`;
+export const waveRunId = (run) => (run.startsWith("WR-") ? run : `WR-${run}`);
+/** Without a number: the title an issue is created with, before GitHub has assigned one. */
+export const waveTitle = (spec, number) =>
+  `[${number ? waveId(spec.repo, number) : "TW"}] ${spec.kind === "availability" ? "Dependency" : REPO_INFO[spec.repo].name} — ${spec.title}`;
+export const unnumberedTitle = (title) => title.replace(/^\[TW-[A-Z]\d+\]/, "[TW]");
 
 export class QaError extends Error {
   constructor(message, code = 1, details) {
@@ -196,8 +212,8 @@ const prRef = (spec, p) => (p.repo && p.repo !== spec.repo ? `RonenMars/${p.repo
 
 function renderBuild(spec, key) {
   const b = spec.build;
-  if (!b) return "## Build under test\n\nNo build yet.";
-  const rows = [`- Build key: \`${key}\``, `- Commit: \`${b.sha}\``];
+  if (!b) return "## Wave Build under test\n\nNo build yet.";
+  const rows = [`- Build key: \`${key}\` (Wave Revision R${key.split("-r")[1]})`, `- Commit: \`${b.sha}\``];
   if (b.qaTag) rows.push(`- QA tag: \`${oneLine(b.qaTag)}\``);
   for (const a of b.artifacts ?? []) {
     rows.push(`- ${a.platform}: version ${a.appVersion} (${a.buildNumber}), workflow run ${a.workflowRunId}, Firebase release \`${a.firebaseReleaseId}\`, ${a.verification ? "release verified" : "release NOT verified"}`);
@@ -210,7 +226,7 @@ function renderBuild(spec, key) {
   }
   if (b.retired) rows.push("- **Retired:** this build is no longer deployed.");
   for (const c of b.contains ?? []) rows.push(`- Contains #${c.pr} at \`${c.head}\``);
-  return `## Build under test\n\n${rows.join("\n")}`;
+  return `## Wave Build under test\n\n${rows.join("\n")}`;
 }
 
 function renderDeps(spec) {
@@ -218,20 +234,20 @@ function renderDeps(spec) {
     (d) =>
       `- **${d.level}**${d.condition ? ` (needs: ${d.condition}${d.version ? ` in ${d.version}` : ""})` : ""}: #${d.localPr} depends on RonenMars/${d.repo}#${d.upstreamPr}, tracked by RonenMars/${d.repo}#${d.issue}. Contract: ${oneLine(d.contract)}`,
   );
-  return `## Cross-repository dependencies\n\n${rows.join("\n") || "None."}`;
+  return `## Wave Dependencies\n\n${rows.join("\n") || "None."}`;
 }
 
 export function renderSections(spec, key, verdictLine) {
   const rel = spec.release;
   return {
     overview: [
-      `Run \`${spec.run}\` · batch \`${spec.batch}\`${spec.kind === "availability" ? " · availability tracker" : ""}`,
+      `Wave Run \`${waveRunId(spec.run)}\` · batch \`${spec.batch}\`${spec.kind === "availability" ? " · availability tracker" : ""}`,
       "",
       "## Summary",
       "",
       spec.summary.trim(),
       "",
-      "_Status is the QA Stage on the project board. Nothing here promises a release or a date._",
+      "_Status is the QA Stage on the project board. Validated or merged is not released, and nothing here promises a release date._",
       "",
       "## Pull requests",
       "",
@@ -244,8 +260,8 @@ export function renderSections(spec, key, verdictLine) {
     build: renderBuild(spec, key),
     validation: `## Automated validation\n\n${bullets(spec.validation, "Not run yet.")}`,
     dependencies: renderDeps(spec),
-    findings: `## Known issues and QA findings\n\n${bullets(spec.knownIssues, "None recorded.")}`,
-    verdict: `## Final verdict\n\n${
+    findings: `## Wave Findings and known issues\n\n${bullets(spec.knownIssues, "None recorded.")}`,
+    verdict: `## Wave Verdict\n\n${
       verdictLine ??
       (key
         ? `Pending for build \`${key}\`.\n\nTo record a result from your phone, comment \`/qa pass ${key}\`, \`/qa fail ${key} T1 what happened\` or \`/qa block ${key} why\`.\nA result is not permission to merge.`
@@ -258,11 +274,14 @@ export function renderSections(spec, key, verdictLine) {
 }
 
 const checklistHead = (key) => [
-  `## Manual QA checklist${key ? ` — build \`${key}\`` : ""}`,
+  `## Wave Validation${key ? ` — build \`${key}\`` : ""}`,
   "",
   "Tick a box when the scenario passed on this build. Notes go on indented lines under it.",
   "",
 ];
+
+// Records written before ThreadWave say "Manual QA checklist".
+const CHECKLIST_HEADING = /^## (?:Wave Validation|Manual QA checklist)/;
 
 const ORDER = ["overview", "build", "validation", "checklist", "dependencies", "findings", "verdict", "release", "history"];
 const NOTES = "## QA notes\n\nYour space. The tooling never edits anything outside its marked sections.\n";
@@ -351,7 +370,7 @@ export function mergeBody({ remoteBody, spec, verdictFor, verdictComments = [], 
     const verdicts = verdictComments
       .filter((v) => v.key === previous.key)
       .map((v) => `- remote verdict: ${v.result}${v.note ? `, ${v.note}` : ""} (${v.at})`);
-    const oldVerdict = getSection(remoteBody, "verdict")?.replace(/^## Final verdict\s*/, "") ?? "";
+    const oldVerdict = getSection(remoteBody, "verdict")?.replace(/^## (?:Wave Verdict|Final verdict)\s*/, "") ?? "";
     history.push(
       `**${now}** results for build \`${previous.key}\` (commit \`${previous.sha}\`), superseded by \`${key}\`.\n\n${results}\n${verdicts.length ? `\n${verdicts.join("\n")}\n` : ""}\nVerdict at that time:\n\n${oldVerdict.replace(/^/gm, "> ")}`,
     );
@@ -400,13 +419,13 @@ export function mergeBody({ remoteBody, spec, verdictFor, verdictComments = [], 
   state.tests = tests;
   const lines = items.flatMap((i) => [itemLine(i), ...i.notes]);
   // Lines the user added above the first item are kept.
-  const oldHead = remoteList.head.filter((l) => l.trim() && !checklistHead(previous?.key).includes(l) && !l.startsWith("## Manual QA checklist") && l !== "No manual scenarios.");
+  const oldHead = remoteList.head.filter((l) => l.trim() && !checklistHead(previous?.key).includes(l) && !CHECKLIST_HEADING.test(l) && l !== "No manual scenarios.");
   out.checklist = [...checklistHead(key), ...(oldHead.length ? [...oldHead, ""] : []), lines.join("\n") || "No manual scenarios."].join("\n");
 
   // History is append-only: whatever is on GitHub stays, new entries go after it.
   const oldHistory = fresh ? undefined : getSection(remoteBody, "history");
   const entries = history.map((h) => `\n${h}\n`).join("");
-  const baseHistory = oldHistory ?? "<details><summary>QA history</summary>\n\n</details>";
+  const baseHistory = oldHistory ?? "<details><summary>Wave History</summary>\n\n</details>";
   out.history = entries ? baseHistory.replace(/<\/details>\s*$/, () => `${entries}\n</details>`) : baseHistory;
   if (entries && !out.history.includes(entries.trim())) out.history = `${baseHistory}\n${entries}`;
 

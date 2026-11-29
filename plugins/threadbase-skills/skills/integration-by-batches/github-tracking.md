@@ -26,7 +26,7 @@ Edit the spec and publish; don't edit the tool's sections on GitHub.
   "repo": "threadbase-mobile",
   "run": "2026-01-01_10-00",
   "batch": "B1",
-  "title": "composer fixes",
+  "title": "Composer fixes",
   "summary": "User-facing description. This text is public.",
   "scope": "Paired",
   "userFacing": true,
@@ -44,7 +44,8 @@ Edit the spec and publish; don't edit the tool's sections on GitHub.
 - `repo`: `threadbase-mobile` or `threadbase-streamer`. `run`, `batch` and test ids: letters, digits, `.`, `_`, `-`.
 - `scope`: `CI only`, `Device`, `Streamer` or `Paired`.
 - `kind`: `batch` (default) or `availability`, a narrow record that only tracks whether a backend is available.
-- `userFacing: true` adds the `user-facing` label, which the Release Preview view filters on.
+- `title` names the change; `publish` adds the wave id and the repo name ([threadwave.md](threadwave.md)).
+- `userFacing: true` adds the `threadwave:preview` label, which the Upcoming Waves view filters on.
 - Keep test ids stable. `paths` lets a tick survive a rebuild (below).
 - No HTML comment markers anywhere in the spec.
 
@@ -73,12 +74,14 @@ After merging and releasing, add `"release": { "squash": [{ "pr": 11, "sha": "â€
 
 | Command | Does |
 |---|---|
-| `bootstrap [--dry-run]` | creates or completes the Project, fields, labels and views; prints manual steps |
+| `bootstrap [--dry-run] [--rename]` | creates or completes the Project, fields, labels and views; prints manual steps. `--rename` gives a board with the old title the ThreadWave title, description and README: a public change, so run it only when the user asks |
 | `publish --spec S --log L [--stage X]` | creates or updates the batch issue and its card; repeating it changes nothing |
 | `pull --spec S --log L` | reads ticks, notes, `/qa` comments, dependencies and stage; prints `conflicts`, `warnings` and `next` |
 | `deps --spec S --log L [--apply] [--gate qa\|merge\|release]` | judges dependencies; `--apply` blocks or unblocks the card; `--gate` exits 3 while closed |
 | `report [--run ID]` | batches by stage |
 | `check FILEâ€¦` | runs the sensitive-content rules on files |
+
+`publish` and `pull` print `wave`, `waveRun` and `revision`.
 
 `--no-project` skips every Project call, for a token without the `project` scope. Stages are then only in the issue's stored state.
 `--dry-run` on `publish` prints the body and writes nothing.
@@ -130,7 +133,7 @@ A remote `/qa pass` is evidence to put in that question. It is not the answer.
 
 ## Resuming
 
-1. Read `HANDOFF.md`, the plan and the log in `RUN_DIR`.
+1. Read `HANDOFF.md`, the plan and the log in `RUN_DIR`. Earlier runs call waves batches; they are read and continued as they are.
 2. `pull`. It finds the issue from the log, or by label and marker if the log lost it.
 3. Settle every entry in `conflicts` before any write.
 4. Compare `checklist`, `userNotes`, `remoteResults` and `handEdited` with the log, then act on `next`.
@@ -143,6 +146,7 @@ If the log was also lost in that window, a duplicate is possible: the next `publ
 ## Conflicts (exit 5)
 
 - Ticks, notes, added scenarios and text outside the tool's sections are kept without any flag.
+- The first publish of a record made before ThreadWave rewrites its headings and its tool-made title; a section someone had edited on it is a conflict like any other.
 - A section edited on GitHub **and** changed in the spec is a conflict. Copy the edit into the spec, or pass `--keep-remote <section>`. `--overwrite <section>` replaces it and saves the old text in history.
 - A card moved by hand to `Needs Fix`, `Blocked` or `Cancelled` holds the batch. Find out why. `--overwrite stage` releases the hold **only after the user says so**. It never bypasses a remote `fail` or `block`; only a newer `/qa pass` comment for that build does.
 - "The spec describes a build that a newer one already replaced" means this session is stale. Read the log and `pull`. Use `--overwrite build` only for a real rollback the user asked for.

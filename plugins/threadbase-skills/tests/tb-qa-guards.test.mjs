@@ -169,13 +169,13 @@ test("bootstrap refuses ambiguity, reports drift, and a dry run never writes", (
   assert.deepEqual(w.db.writes, []);
   bootstrap(w.gh);
 
-  p.views.find((v) => v.name === "Blocked").filter = "qa-stage:Queued";
-  p.views.find((v) => v.name === "Integration Pipeline").columnBy = [];
+  p.views.find((v) => v.name === "Blocked Waves").filter = "qa-stage:Queued";
+  p.views.find((v) => v.name === "Wave Pipeline").columnBy = [];
   p.public = true;
   const result = bootstrap(w.gh);
-  assert.match(result.warnings.join(), /"Blocked" has a different filter/);
+  assert.match(result.warnings.join(), /"Blocked Waves" has a different filter/);
   assert.match(result.warnings.join(), /PUBLIC/);
-  assert.match(result.manual.join(), /"Integration Pipeline": View menu > Column by > QA Stage/);
+  assert.match(result.manual.join(), /"Wave Pipeline": View menu > Column by > QA Stage/);
   assert.equal(result.visibility, "public");
 
   p.fields.find((f) => f.name === "Build").dataType = "NUMBER";
@@ -243,7 +243,7 @@ test("publish keeps hand-edited titles, adds late labels, and a dry run writes n
   a.w.issue(M, a.n).title = "My own title";
   publish(a.w.gh, { ...a.spec, userFacing: true, title: "Renamed" }, { logPath: a.log });
   assert.equal(a.w.issue(M, a.n).title, "My own title");
-  assert.ok(a.w.issue(M, a.n).labels.includes("user-facing"));
+  assert.ok(a.w.issue(M, a.n).labels.includes("threadwave:preview"));
 
   const w = world();
   w.db.writes.length = 0;
@@ -443,9 +443,9 @@ test("the bootstrap preview lists the labels it would create", () => {
   const w = fakeGitHub();
   bootstrap(w.gh);
   assert.deepEqual(bootstrap(w.gh, { dryRun: true }).created, [], "existing labels are not listed");
-  w.db.labels.delete(`${S}:user-facing`);
+  w.db.labels.delete(`${S}:threadwave:preview`);
   w.db.writes.length = 0;
-  assert.deepEqual(bootstrap(w.gh, { dryRun: true }).created, [`label user-facing in ${S}`]);
+  assert.deepEqual(bootstrap(w.gh, { dryRun: true }).created, [`label threadwave:preview in ${S}`]);
   assert.deepEqual(w.db.writes, []);
 });
 
