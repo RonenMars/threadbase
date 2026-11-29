@@ -77,6 +77,8 @@ Architecture, roadmap and the full repository map: [`docs/`](docs/README.md). Co
 ## Shared agent skills
 
 The skills that more than one Threadbase repository needs live here, in the `threadbase-skills` plugin: `add-provider` and `integration-by-batches`.
+`integration-by-batches` is [ThreadWave](docs/threadwave.md), Threadbase's integration and validation method: sequential integration, coordinated validation.
+`threadwave` is its alias.
 They hold only the repo-neutral rules. Repo-specific paths, scripts and steps stay in each repo's own thin skill.
 
 Install once per machine:
