@@ -1,14 +1,17 @@
-# Integration and QA tracking
+# ThreadWave tracking: integration and QA
 
-Mobile and Streamer integration batches are tracked as GitHub issues on one GitHub Projects (v2) board, **Threadbase — Integration & QA**, owned by `RonenMars` and linked to both repositories.
+Mobile and Streamer ThreadWaves (integration batches) are tracked as GitHub issues on one GitHub Projects (v2) board, **Threadbase — ThreadWaves**, owned by `RonenMars` and linked to both repositories.
+What ThreadWave is, and what changed when it got that name, is in [`threadwave.md`](threadwave.md).
 A tester can read a checklist and record results away from the development machine, and an agent reads them back.
 
 There is no server, database or scheduled job.
 The tool is [`tb-qa.mjs`](../plugins/threadbase-skills/skills/integration-by-batches/tb-qa.mjs) in the shared `integration-by-batches` skill.
 Spec format, commands, exit codes, dependency rules and conflict handling are in [`github-tracking.md`](../plugins/threadbase-skills/skills/integration-by-batches/github-tracking.md).
+Terms, identifiers, issue titles, labels and spoken requests are in the skill's [`threadwave.md`](../plugins/threadbase-skills/skills/integration-by-batches/threadwave.md).
 
 > **Partly verified against real GitHub.**
-> On 2026-11-29, `bootstrap` set up the real Project (description, readme, repository links, labels, fields and views), and a repeat run created nothing.
+> On 2026-11-29, before the ThreadWave rename, `bootstrap` set up the real Project (description, readme, repository links, labels, fields and views), and a repeat run created nothing.
+> The real Project still has its earlier title, views, labels and colours; since the rename, only `bootstrap --dry-run --rename` has run against it.
 > Issue creation, a cross-repository blocked-by link and an unchanged repeat publish have run too.
 > Adding batches to the board and setting their fields, resume, checkbox preservation, cycle detection and the guard against a duplicate on a quick retry are tested only against an in-memory GitHub.
 
@@ -50,20 +53,43 @@ node $T bootstrap --dry-run
 node $T bootstrap
 ```
 
-It creates what is missing and leaves the rest: the project, its description and readme when both are empty, the repository links, the `tb-qa` and `user-facing` labels, the fields and their options, and the views.
+It creates what is missing and leaves the rest: the project, its description and readme when both are empty, the repository links, the `tb-qa` and `threadwave` labels, the fields and their options, and the views.
 Run it again at any time.
-It never deletes anything and touches no project with another title.
+It never deletes anything, and touches only a project with this title or the earlier one.
 A new project is private.
 
-It stops without guessing when two open projects have the title, or when a field exists with another type.
+It stops without guessing when two open projects carry either title, or when a field exists with another type.
 A view whose filter you changed is reported and left alone.
+
+### A board made before ThreadWave
+
+A project titled **Threadbase — Integration & QA** is used as it is: no second project is created, and a plain run does not rename it.
+
+```bash
+node $T bootstrap --dry-run --rename
+node $T bootstrap --rename
+```
+
+`--rename` changes the title, and replaces the description and readme only where they are empty or still the earlier generated text.
+It also does everything a plain run does, so it adds the new labels and the Active Waves view.
+On a public Project all of it is public at once.
+
+The API cannot do the rest, so do it in the web page:
+
+1. Rename each earlier view; the `manual` list names them.
+2. Set the Upcoming Waves view's filter (earlier Release Preview) to the one in the table below.
+   This one is needed even without `--rename`: `publish` no longer applies `user-facing`, so the earlier filter misses new records.
+3. Optionally recolour the `QA Stage` options: gray Queued and Cancelled, blue Building, red Blocked and Needs Fix, purple Ready for QA, yellow In QA, green Validated and Released, orange Landing, pink Merged.
+
+An earlier record gets its new title, headings and labels the next time it is published.
+Its `user-facing` label stays.
 
 ### Manual UI steps
 
 The output's `manual` list names whatever the API did not do, with the exact values.
 Expect to check these in the Project's web page:
 
-1. **Integration Pipeline** grouped by QA Stage: open the view, open its view menu, choose **Column by > QA Stage**, then **Save changes**.
+1. **Wave Pipeline** grouped by QA Stage: open the view, open its view menu, choose **Column by > QA Stage**, then **Save changes**.
 2. **A view the API refused:** **New view**, choose Board or Table, rename it, paste the filter from the table below, then **Save changes**.
 3. **GitHub's built-in `Status` field and project workflows** are not used or changed by the tool. `QA Stage` is the status; hide `Status` from views if it distracts.
    A new Project can have GitHub's **Auto-close issue** workflow on, which acts on `Status`.
@@ -96,29 +122,33 @@ The repository is GitHub's own `Repository` field.
 
 | View | Layout | Filter |
 |---|---|---|
-| Integration Pipeline | board by QA Stage | none |
-| Mobile QA | table | `repo:RonenMars/threadbase-mobile -qa-stage:Merged,Released,Cancelled` |
-| Streamer QA | table | `repo:RonenMars/threadbase-streamer -qa-stage:Merged,Released,Cancelled` |
-| Ready for Testing | table | `qa-stage:"Ready for QA","In QA"` |
-| Blocked | table | `qa-stage:Blocked` |
-| Release Preview | table | `label:user-facing -qa-stage:Released,Cancelled` |
-| History | table | `qa-stage:Merged,Released,Cancelled` |
+| Wave Pipeline | board by QA Stage | none |
+| Active Waves | table | `-qa-stage:Queued,Merged,Released,Cancelled` |
+| Mobile Waves | table | `repo:RonenMars/threadbase-mobile -qa-stage:Merged,Released,Cancelled` |
+| Streamer Waves | table | `repo:RonenMars/threadbase-streamer -qa-stage:Merged,Released,Cancelled` |
+| Ready for Validation | table | `qa-stage:"Ready for QA","In QA"` |
+| Blocked Waves | table | `qa-stage:Blocked` |
+| Upcoming Waves | table | `label:"threadwave:preview" -qa-stage:Released,Cancelled` |
+| Wave History | table | `qa-stage:Merged,Released,Cancelled` |
 
 ## Batch issue format
+
+The title is `[TW-M12] Mobile — <title>`, or `[TW-S14] Dependency — <title>` for an availability record; the number is the issue's own.
+A title edited on GitHub is left alone.
 
 The first line of the body is a hidden marker naming the repository, run and batch, which is how a retry finds the issue instead of making another.
 
 | Part | Holds |
 |---|---|
-| overview | run and batch ids, user-facing summary, pull requests, QA scope |
-| build | build key and exact build identity |
+| overview | Wave Run and batch ids, user-facing summary, pull requests, QA scope |
+| build | Wave Build: build key, Wave Revision and exact build identity |
 | validation | automated results |
-| checklist | one box per scenario, with a stable id and the expected behavior |
-| dependencies | both pull requests, the level, the condition and the technical contract |
-| findings | known issues and QA findings |
-| verdict | the verdict for the current build, and how to record a result |
+| checklist | Wave Validation: one box per check, with a stable id and the expected behavior |
+| dependencies | Wave Dependencies: both pull requests, the level, the condition and the technical contract |
+| findings | Wave Findings and known issues |
+| verdict | the Wave Verdict for the current build, and how to record a result |
 | release | squash commits and the release |
-| history | collapsed, append-only: results from earlier builds and replaced text |
+| history | Wave History, collapsed and append-only: results from earlier builds and replaced text |
 | `## QA notes` | yours; the tool never edits it |
 
 The tool's parts sit between `tb-qa` HTML comments, and a last hidden comment stores what it wrote, so it can tell your edits from its own.
@@ -167,7 +197,7 @@ Only the user's answer creates the approval, and landing still goes through `lan
 
 ## Recording QA from your phone
 
-1. Open the Project or the batch issue, and note the **build key** in the checklist heading. Check that the build you installed or are connected to is the one listed.
+1. Open the Project or the wave's issue, and note the **build key** in the Wave Validation heading. Check that the build you installed or are connected to is the one listed.
 2. Tick each scenario that passed. Add notes on indented lines under it, or under `## QA notes`.
 3. Comment the result:
 
@@ -198,6 +228,8 @@ Starting a run:
 /integration-by-batches-streamer
 ```
 
+`/threadwave-mobile` and `/threadwave-streamer` are the same skills under the ThreadWave name.
+
 The shared skill's resume steps are in `github-tracking.md`.
 A session needs the run directory (specs and log).
 There is no command that rebuilds those from the issues, so a machine without them can read results but cannot resume the run.
@@ -218,7 +250,7 @@ A public Project additionally shows the board, views, filters, field values, des
 1. Open every item, including closed and archived ones, and read its body, comments and edit history.
 2. Check that there are no draft items and no items from a private repository.
 3. Read the description, readme, view names and text field values.
-4. Check that nothing reads as a promise: `Validated` and `Merged` are not releases, and `Release Preview` is planned or in progress work with no date.
+4. Check that nothing reads as a promise: `Validated` and `Merged` are not releases, and `Upcoming Waves` is planned or in progress work with no date ([`upcoming-waves.md`](upcoming-waves.md)).
 5. Project **Settings > Visibility > Public**. This is the owner's decision; the tool never changes visibility.
 
 ## Troubleshooting and recovery

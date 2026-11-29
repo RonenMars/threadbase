@@ -20,7 +20,9 @@ This directory contains shared documentation for the root Threadbase project.
 | [`issue-tracker.md`](issue-tracker.md) | Canonical issue labels and format, shared by every component repo |
 | [`triage-labels.md`](triage-labels.md) | Canonical triage-state labels, additive to the issue taxonomy |
 | [`integration-branch-lifecycle.md`](integration-branch-lifecycle.md) | When an integration branch is deleted, and the audit that makes deleting it safe |
-| [`integration-qa-tracking.md`](integration-qa-tracking.md) | GitHub Project and batch issues for Mobile and Streamer manual QA |
+| [`threadwave.md`](threadwave.md) | ThreadWave: the integration and validation method, its identity and compatibility notes |
+| [`integration-qa-tracking.md`](integration-qa-tracking.md) | GitHub Project and wave issues for Mobile and Streamer manual QA |
+| [`upcoming-waves.md`](upcoming-waves.md) | Public copy and rules for Upcoming Waves |
 | [`archive-policy.md`](archive-policy.md) | Rules for current docs, historical references, component docs, and generated artifacts |
 | [`marketing/article-writing-guide.md`](marketing/article-writing-guide.md) | Writing and launch-post guidance |
 | [`status/README.md`](status/README.md) | Status snapshot index and freshness warning |
