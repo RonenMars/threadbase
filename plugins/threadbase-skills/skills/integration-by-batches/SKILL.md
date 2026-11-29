@@ -1,6 +1,6 @@
 ---
 name: integration-by-batches
-description: Group a repo's open PRs by shared topic into independently testable batches of two or more related PRs, build one local integration branch per batch, validate it, deploy it for QA, STOP for explicit QA approval, then land that batch's PRs one at a time (rebase + squash) before starting the next batch. Use when the user says "batch the open PRs", "integrate in batches", "group the PRs and QA each group", "bulk process the PRs", or when one big integration branch would make a QA failure impossible to attribute. Sibling of `integration-branch` (one branch, all PRs); this one trades breadth for attribution. Repo-specific QA targets and landing details live in each repo's own skill.
+description: Group a repo's open PRs by shared topic into independently testable batches of related PRs, build one local integration branch per batch, validate it, deploy it for QA, STOP for explicit QA approval, then land that batch's PRs one at a time (rebase + squash) before starting the next batch. Use when the user says "batch the open PRs", "integrate in batches", "group the PRs and QA each group", "bulk process the PRs", or when one big integration branch would make a QA failure impossible to attribute. Sibling of `integration-branch` (one branch, all PRs); this one trades breadth for attribution. Repo-specific QA targets and landing details live in each repo's own skill.
 ---
 
 # Integration by batches (shared core)
@@ -15,7 +15,7 @@ Each repo's own `integration-by-batches` skill holds its QA targets, build and g
 
 1. **Nothing merges to `main` before that batch's explicit QA approval.** Not a green CI, not a quiet user.
 2. **One batch at a time.** Do not build, deploy or merge batch N+1 until batch N is approved *and* landed.
-3. **A batch is two or more PRs that share a topic, area or element.** Never group unrelated or random PRs, whether to lower the batch count or to give a lone PR company.
+3. **A batch groups PRs that share a topic, area or element.** Never group unrelated or random PRs, whether to lower the batch count or to give a lone PR company.
 4. **Never decide a product question silently.** Conflicts that are an either/or about behaviour (J-calls) stop the run and are put to the user with the options.
 5. **The integration *branch* never reaches `origin`.** Push nothing unless QA needs an origin ref, and then only an annotated **test tag**, never the branch. Prove it before every report: `git ls-remote --heads origin "integration/*" | wc -l` → `0`.
 6. **Never commit the plan, the log, the summary or `HANDOFF.md`.** They are working notes and live in the run directory `~/dev/ai-tools/tb-PRs-follow/integrations/<YYYY-MM-DD_HH-MM>/`, outside every repo and worktree (see Step 2).
@@ -54,7 +54,7 @@ gh pr list --state open --json number,title,headRefName,baseRefName,isDraft,head
 
 Group by **shared topic, area or element**: a screen, a component, a subsystem, a contract, the dependencies. Shared files are the strongest evidence, but PRs in one area can belong together without them. A shared label such as "low risk" or "CI only" is not a topic.
 
-Every new batch has **at least two PRs**. If a PR has no related partner (nothing shares its topic, or its partner is held), don't force it into a batch: ask the user. A batch already built or deployed is not regrouped.
+**The point of batching is speed:** testing related PRs together moves faster than testing each PR one by one. So group every PR that reasonably belongs with another. There is no minimum size: a PR with nothing in common with any other can be a batch of one. Don't force it into a group.
 
 Then check each group against four questions:
 
@@ -67,7 +67,7 @@ Then check each group against four questions:
 
 - **Forced pairs:** two PRs rewriting the same code and its tests cannot be separated across batches without one going `DIRTY`. Keep them together, and keep them *out of* a larger batch if their conflict is a product question — it should fail in a 2-PR batch, not a 6-PR one.
 - **Docs and tooling PRs** are grouped by what they describe or build, like any other PR. If none in a batch changes observable behaviour, CI alone validates it.
-- **Dependency bumps** are grouped as dependencies or by the tool they serve. A platform or test-runner major upgrade goes **last** in its batch, and the batch is tested after each PR is applied, so a regression is attributable.
+- **Dependency bumps** are grouped as dependencies or by the tool they serve. A platform or test-runner major upgrade is **alone and last** so a regression is attributable.
 - **Order batches:** behaviour first (conflict-dense PRs go stale fastest), tooling/docs next, deps last.
 - **Drafts are batched like any open PR.** Group them, build them and QA them with the rest, and mark each draft in the plan table. A draft cannot be squash-merged, so landing stops at it with `HELD` until the author marks it ready; that stop is the author's.
 - **Hold, don't merge, any PR with an unresolved security finding.** Report it, don't repair someone's PR without approval of the exact diff, and rebuild the batch without it. A batch QA'd with a local patch validates code that differs from what merges.
