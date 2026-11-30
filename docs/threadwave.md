@@ -85,7 +85,7 @@ Later areas (`threadwave-scanner`, `-relay`, `-review`, `-release`) get a skill 
 
 What changes for an earlier board or record:
 
-- A board with the earlier title is used as it is, and `bootstrap --rename` moves it ([how](integration-qa-tracking.md#a-board-made-before-threadwave)). It does not rename earlier views or recolor stages.
+- A board with the earlier title is used as it is, and `bootstrap --rename` moves it ([how](integration-qa-tracking.md#a-board-made-before-threadwave)). It also renames the earlier views, but does not recolor stages.
 - The first publish of an earlier record rewrites its headings and its tool-made title, adds the `threadwave` labels and keeps ticks, notes, history and the build key. A title or section edited by hand is not overwritten: a section raises a conflict.
 - Run directories, plans, logs and reports from earlier runs are not rewritten. A run resumes in its own directory.
 - Mobile and Streamer mirror the shared skills at a pinned commit, so their Codex and Cursor copies change when each pin moves.
@@ -100,7 +100,7 @@ What changes for an earlier board or record:
 ## Limitations
 
 - `publish` creates wave and dependency issues only. Finding and run issues are made by hand, and the tool does not add them to the board.
-- `bootstrap` does not rename a view, change an existing view's filter or recolor existing stage options. GitHub's GraphQL `updateProjectV2View` mutation can do the first two.
+- `bootstrap` does not recolor existing stage options. It changes an existing view only with `--rename`: the earlier name, and the earlier generated preview filter.
 - A wave has no `TW` id until its issue exists, and its title shows `[TW]` for the moment between creating the issue and numbering it.
 - The `label:"threadwave:preview"` view filter has not been tried on a real board.
 - Whether Codex and Cursor honor the alias's `disable-model-invocation` setting has not been checked.
