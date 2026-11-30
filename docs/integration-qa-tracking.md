@@ -13,6 +13,7 @@ Terms, identifiers, issue titles, labels and spoken requests are in the skill's 
 > On 2026-11-29, before the ThreadWave rename, `bootstrap` set up the real Project (description, readme, repository links, labels, fields and views), and a repeat run created nothing.
 > Later that day `bootstrap --rename` ran on it and added the new title, labels and the Active Waves view.
 > On 2026-11-30 the seven earlier views were renamed, and the Upcoming Waves filter set, with GraphQL `updateProjectV2View`.
+> That was a one-off script: the view renaming that `bootstrap --rename` now does with the same mutation is tested only against the in-memory GitHub.
 > Issue creation, a cross-repository blocked-by link and an unchanged repeat publish have run too.
 > Adding batches to the board and setting their fields, resume, checkbox preservation, cycle detection and the guard against a duplicate on a quick retry are tested only against an in-memory GitHub.
 
@@ -72,24 +73,20 @@ node $T bootstrap --rename
 ```
 
 `--rename` changes the title, and replaces the description and readme only where they are empty or still the earlier generated text.
+It renames the earlier views, and moves the Upcoming Waves filter (earlier Release Preview) only while it is still the earlier generated one.
+`publish` no longer applies `user-facing`, so that earlier filter misses new records.
 It also does everything a plain run does, so it adds the new labels and the Active Waves view.
 On a public Project all of it is public at once.
 
-`bootstrap` does not do the rest.
-GitHub's GraphQL `updateProjectV2View` mutation can rename a view and set its filter, but the tool does not call it yet, and its `manual` message wrongly says the API cannot.
-Do steps 1 and 2 in the web page, or with that mutation:
-
-1. Rename each earlier view; the `manual` list names them.
-2. Set the Upcoming Waves view's filter (earlier Release Preview) to the one in the table below.
-   This one is needed even without `--rename`: `publish` no longer applies `user-facing`, so the earlier filter misses new records.
-3. Optionally recolour the `QA Stage` options: gray Queued and Cancelled, blue Building, red Blocked and Needs Fix, purple Ready for QA, yellow In QA, green Validated and Released, orange Landing, pink Merged.
+It does not recolor the `QA Stage` options.
+To do that in the web page: gray Queued and Cancelled, blue Building, red Blocked and Needs Fix, purple Ready for QA, yellow In QA, green Validated and Released, orange Landing, pink Merged.
 
 An earlier record gets its new title, headings and labels the next time it is published.
 Its `user-facing` label stays.
 
 ### Manual UI steps
 
-The output's `manual` list names whatever the API did not do, with the exact values.
+The output's `manual` list names whatever the tool did not do, with the exact values.
 Expect to check these in the Project's web page:
 
 1. **Wave Pipeline** grouped by QA Stage: open the view, open its view menu, choose **Column by > QA Stage**, then **Save changes**.

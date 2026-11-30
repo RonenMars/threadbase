@@ -27,6 +27,7 @@ const OLD_VIEWS = {
   "Upcoming Waves": "Release Preview",
   "Wave History": "History",
 };
+const OLD_PREVIEW = "label:user-facing -qa-stage:Released,Cancelled";
 const NEW_VIEWS = ["Wave Pipeline", "Active Waves", "Mobile Waves", "Streamer Waves", "Ready for Validation", "Blocked Waves", "Upcoming Waves", "Wave History"];
 
 /** A board exactly as the pre-ThreadWave bootstrap left it. */
@@ -35,7 +36,9 @@ function oldBoard() {
   bootstrap(w.gh);
   const [p] = w.db.projects;
   Object.assign(p, { title: OLD_TITLE, shortDescription: OLD_DESCRIPTION, readme: OLD_README });
-  p.views = p.views.filter((v) => OLD_VIEWS[v.name]).map((v) => ({ ...v, name: OLD_VIEWS[v.name] }));
+  p.views = p.views
+    .filter((v) => OLD_VIEWS[v.name])
+    .map((v) => ({ ...v, name: OLD_VIEWS[v.name], filter: v.name === "Upcoming Waves" ? OLD_PREVIEW : v.filter }));
   w.db.writes.length = 0;
   return { w, p };
 }
@@ -79,12 +82,63 @@ test("a board with the old title is used, never duplicated or renamed without --
   assert.ok(published.itemId, "publish finds the old board");
 });
 
-test("old view names count as present: only Active Waves is new, the rest are manual renames", () => {
+test("old view names count as present: only Active Waves is new, and nothing is renamed without --rename", () => {
   const { w, p } = oldBoard();
   const result = bootstrap(w.gh);
   assert.deepEqual(p.views.map((v) => v.name), [...Object.values(OLD_VIEWS), "Active Waves"]);
   assert.deepEqual(result.created.filter((c) => c.startsWith("view ")), ["view Active Waves"]);
-  for (const [now, old] of Object.entries(OLD_VIEWS)) assert.match(result.manual.join("\n"), new RegExp(`View "${old}": rename it to "${now}"`));
+  for (const [now, old] of Object.entries(OLD_VIEWS)) assert.match(result.manual.join("\n"), new RegExp(`View "${old}": bootstrap --rename renames it to "${now}"`));
+  assert.equal(p.views.find((v) => v.name === "Release Preview").filter, OLD_PREVIEW);
+  assert.doesNotMatch(result.manual.join("\n"), /cannot/);
+});
+
+test("--rename renames the earlier views and moves the old preview filter, and a repeat does nothing", () => {
+  const { w, p } = oldBoard();
+  const ids = p.views.map((v) => v.id);
+  const dry = bootstrap(w.gh, { rename: true, dryRun: true });
+  assert.deepEqual(w.db.writes, []);
+  assert.ok(dry.created.includes('rename view "Release Preview" to "Upcoming Waves"'));
+  assert.ok(dry.created.includes('filter of view "Upcoming Waves"'));
+
+  const result = bootstrap(w.gh, { rename: true });
+  assert.deepEqual(p.views.map((v) => v.name), [...Object.keys(OLD_VIEWS), "Active Waves"]);
+  assert.deepEqual(p.views.slice(0, ids.length).map((v) => v.id), ids, "renamed in place, not recreated");
+  for (const want of views("RonenMars")) assert.equal(p.views.find((v) => v.name === want.name).filter, want.filter, want.name);
+  assert.doesNotMatch([...result.manual, ...result.warnings].join("\n"), /rename|different filter/);
+  assert.deepEqual(bootstrap(w.gh, { rename: true }).created, []);
+});
+
+test("--rename keeps a filter a person changed", () => {
+  const { w, p } = oldBoard();
+  p.views.find((v) => v.name === "Release Preview").filter = "label:mine";
+  p.views.find((v) => v.name === "Blocked").filter = "label:also-mine";
+  const result = bootstrap(w.gh, { rename: true });
+  assert.equal(p.views.find((v) => v.name === "Upcoming Waves").filter, "label:mine");
+  assert.equal(p.views.find((v) => v.name === "Blocked Waves").filter, "label:also-mine");
+  assert.equal(result.warnings.filter((x) => /different filter/.test(x)).length, 2);
+});
+
+test("an old preview filter on a view already renamed by hand moves only with --rename", () => {
+  const { w, p } = oldBoard();
+  const preview = p.views.find((v) => v.name === "Release Preview");
+  preview.name = "Upcoming Waves";
+  bootstrap(w.gh);
+  assert.equal(p.views.find((v) => v.name === "Upcoming Waves").filter, OLD_PREVIEW);
+  bootstrap(w.gh, { rename: true });
+  assert.equal(p.views.find((v) => v.name === "Upcoming Waves").filter, 'label:"threadwave:preview" -qa-stage:Released,Cancelled');
+});
+
+test("a refused view update is reported as a manual step and the rest still run", () => {
+  const { w, p } = oldBoard();
+  const update = w.gh.updateView;
+  w.gh.updateView = (id, input) => {
+    if (input.name === "Mobile Waves") throw new Error("boom");
+    return update(id, input);
+  };
+  const result = bootstrap(w.gh, { rename: true });
+  assert.ok(p.views.some((v) => v.name === "Mobile QA") && p.views.some((v) => v.name === "Wave History"));
+  assert.match(result.manual.join("\n"), /View "Mobile QA".*rename it to "Mobile Waves".*boom/);
+  assert.ok(!result.created.includes('rename view "Mobile QA" to "Mobile Waves"'));
 });
 
 test("--rename moves an old board to the new identity and keeps text a person wrote", () => {
