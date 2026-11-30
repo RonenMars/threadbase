@@ -91,9 +91,13 @@ Expect to check these in the Project's web page:
 
 1. **Wave Pipeline** grouped by QA Stage: open the view, open its view menu, choose **Column by > QA Stage**, then **Save changes**.
 2. **A view the API refused:** **New view**, choose Board or Table, rename it, paste the filter from the table below, then **Save changes**.
-3. **GitHub's built-in `Status` field and project workflows** are not used or changed by the tool. `QA Stage` is the status; hide `Status` from views if it distracts.
-   A new Project can have GitHub's **Auto-close issue** workflow on, which acts on `Status`.
-   Turn it off under the Project's **Workflows** so that moving a card by `Status` does not close a QA issue.
+3. **GitHub's built-in `Status` field and project workflows** are not used or changed by the tool. `QA Stage` is the stage the tool tracks.
+   Under the Project's **Workflows**, keep **Auto-close issue** on and set to `Status: Done`, so that setting a card's `Status` to `Done` closes its issue.
+   Closing an issue this way does not change its `QA Stage`, and the tool does not reopen it.
+   The workflow accepts one `Status` value.
+   For work you will not do, choose **Close as not planned** on the issue itself.
+   Dragging a card on **Wave Pipeline** changes `QA Stage`, not `Status`, so this workflow does not close the issue.
+   Closing through this workflow has not been tested on a real card.
 
 ## Fields and views
 
