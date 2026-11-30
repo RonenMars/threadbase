@@ -11,7 +11,8 @@ Terms, identifiers, issue titles, labels and spoken requests are in the skill's 
 
 > **Partly verified against real GitHub.**
 > On 2026-11-29, before the ThreadWave rename, `bootstrap` set up the real Project (description, readme, repository links, labels, fields and views), and a repeat run created nothing.
-> The real Project still has its earlier title, views, labels and colours; since the rename, only `bootstrap --dry-run --rename` has run against it.
+> Later that day `bootstrap --rename` ran on it and added the new title, labels and the Active Waves view.
+> On 2026-11-30 the seven earlier views were renamed, and the Upcoming Waves filter set, with GraphQL `updateProjectV2View`.
 > Issue creation, a cross-repository blocked-by link and an unchanged repeat publish have run too.
 > Adding batches to the board and setting their fields, resume, checkbox preservation, cycle detection and the guard against a duplicate on a quick retry are tested only against an in-memory GitHub.
 
@@ -74,7 +75,9 @@ node $T bootstrap --rename
 It also does everything a plain run does, so it adds the new labels and the Active Waves view.
 On a public Project all of it is public at once.
 
-The API cannot do the rest, so do it in the web page:
+`bootstrap` does not do the rest.
+GitHub's GraphQL `updateProjectV2View` mutation can rename a view and set its filter, but the tool does not call it yet, and its `manual` message wrongly says the API cannot.
+Do steps 1 and 2 in the web page, or with that mutation:
 
 1. Rename each earlier view; the `manual` list names them.
 2. Set the Upcoming Waves view's filter (earlier Release Preview) to the one in the table below.
