@@ -264,7 +264,7 @@ test("a rate limit stops --apply cleanly, and the rerun repairs only that card's
   const byHand = issue(w, S, 3, { labels: ["P1", "bug"] });
   card(w, byHand);
   const journal = journalPath();
-  fails(() => apply(w, journal, { gh: failingSetField(w, 2, RATE) }), 4, /rate limit after 2 writes; nothing else was written\. Rerun sync --apply in 30 seconds to continue/);
+  fails(() => apply(w, journal, { gh: failingSetField(w, 2, RATE) }), 4, /rate limit after 2 writes; nothing else was written\. Rerun the same command in 30 seconds to continue/);
   assert.deepEqual(cardOf(w, one).values, { Repos: [M] });
   assert.equal(cardOf(w, two), undefined);
 
@@ -314,4 +314,58 @@ test("the journal must live outside every repository", () => {
   mkdirSync(join(repo, ".git"));
   fails(() => apply(w, join(repo, "deep", "journal.log")), 2, /inside a git repository/);
   assert.deepEqual(w.db.writes, []);
+});
+
+// ---------- 6 --rollback ----------
+
+/** Two cards sync added and one added by hand. */
+function syncedWorld() {
+  const w = world();
+  const ours = [issue(w, M, 1), issue(w, S, 2)];
+  const byHand = issue(w, M, 3);
+  const journal = journalPath();
+  apply(w, journal, { exclude: [`${M}#3`] });
+  card(w, byHand);
+  return { w, journal, ours, byHand };
+}
+const rollback = (w, journal, ...args) => {
+  w.db.writes.length = 0;
+  return main(["sync", "--rollback", "--journal", journal, ...args], w.gh);
+};
+
+test("sync --rollback is a dry run that lists only the cards sync added", () => {
+  const { w, journal } = syncedWorld();
+  const r = rollback(w, journal);
+  assert.equal(r.dryRun, true);
+  assert.deepEqual(r.archive, [`${M}#1`, `${S}#2`]);
+  assert.deepEqual(w.db.writes, []);
+});
+
+test("sync --rollback --apply archives only the journal's cards and deletes nothing", () => {
+  const { w, journal, ours, byHand } = syncedWorld();
+  const before = read(journal);
+  const r = rollback(w, journal, "--apply");
+  assert.deepEqual(r.archived, [`${M}#1`, `${S}#2`]);
+  assert.deepEqual(w.db.writes, ["archiveItem", "archiveItem"]);
+  assert.deepEqual(ours.map((i) => cardOf(w, i).archived), [true, true]);
+  assert.equal(cardOf(w, byHand).archived, undefined);
+  assert.deepEqual(w.db.issues.map((i) => i.state), ["open", "open", "open"]);
+  assert.equal(read(journal), `${before}archived: ${M}#1 ${cardOf(w, ours[0]).id}\narchived: ${S}#2 ${cardOf(w, ours[1]).id}\n`);
+  // Archived cards are no longer listed: a second rollback has nothing to do, and sync does not add them back.
+  assert.deepEqual(rollback(w, journal, "--apply").archived, []);
+  assert.deepEqual(w.db.writes, []);
+  assert.deepEqual(sync(w.gh, { journal, now: LATER }).add, []);
+});
+
+test("rollback sends GitHub the archive mutation, never a delete", () => {
+  const journal = journalPath();
+  mkdirSync(join(journal, ".."), { recursive: true });
+  writeFileSync(journal, `adding: ${M}#1646 ${NOW}\nadded: ${M}#1646 PVTI_1646\nadding: ${M}#9 ${NOW}\nadded: ${M}#9 PVTI_9\n`);
+  let r;
+  const calls = recordCalls(syncReply, (gh) => (r = sync(gh, { rollback: true, apply: true, journal, sleep: () => {} })));
+  assert.deepEqual(r.archived, [`${M}#1646`]);
+  const writes = writesIn(calls);
+  assert.equal(writes.length, 1);
+  assert.match(writes[0].query, /archiveProjectV2Item\(input:\{projectId:\$projectId,itemId:\$itemId\}\)/);
+  assert.ok(!calls.some((c) => /delete/i.test(c.query ?? c.path ?? "")));
 });

@@ -794,8 +794,48 @@ function insideRepo(path) {
 
 const sleepFor = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
+/** Writes a second apart; `stopped` turns a rate limit into a clean stop that says how many were done. */
+function pacer(sleep) {
+  let writes = 0;
+  return {
+    step(fn) {
+      if (writes) sleep(1000);
+      const out = fn();
+      writes += 1;
+      return out;
+    },
+    stopped(e) {
+      if (!/rate limit/i.test(e.message)) return e;
+      const wait = /retry-after:?\s*(\d+)/i.exec(e.message)?.[1] ?? 60;
+      return new QaError(`stopped by GitHub's rate limit after ${writes} writes; nothing else was written. Rerun the same command in ${wait} seconds to continue.`, 4);
+    },
+  };
+}
+
+/** Archives the cards sync added that are still on the board, matched by card id. Deletes nothing. */
+function rollbackSync(gh, { apply, journal, sleep }) {
+  const project = loadProject(gh);
+  const listed = new Set(gh.listItems(project.id).items.map((i) => i.id));
+  const ours = [...readJournal(journal)].filter(([, j]) => listed.has(j.itemId));
+  const result = { dryRun: !apply, project: project.title, archive: ours.map(([key]) => key) };
+  if (!apply) return result;
+  const pace = pacer(sleep);
+  result.archived = [];
+  try {
+    for (const [key, j] of ours) {
+      pace.step(() => gh.archiveItem(project.id, j.itemId));
+      appendLine(journal, `archived: ${key} ${j.itemId}`);
+      result.archived.push(key);
+    }
+  } catch (e) {
+    throw pace.stopped(e);
+  }
+  return result;
+}
+
 /** Adds open Threadbase issues to the board as cards. A dry run unless `apply`. */
-export function sync(gh, { exclude = [], approve = [], apply = false, journal = SYNC_JOURNAL, sleep = sleepFor, now = new Date().toISOString() } = {}) {
+export function sync(gh, { exclude = [], approve = [], apply = false, rollback = false, journal = SYNC_JOURNAL, sleep = sleepFor, now = new Date().toISOString() } = {}) {
+  if (rollback) return rollbackSync(gh, { apply, journal, sleep });
   const warnings = [];
   const project = loadProject(gh);
   const carded = new Map(gh.listItems(project.id).items.map((item) => [ref(item), item]));
@@ -852,14 +892,8 @@ export function sync(gh, { exclude = [], approve = [], apply = false, journal = 
   if (insideRepo(journal)) throw new QaError(`the journal ${journal} is inside a git repository; keep it outside every repository`, 2);
   mkdirSync(dirname(journal), { recursive: true });
   appendFileSync(journal, "");
-  let writes = 0;
-  const step = (fn) => {
-    if (writes) sleep(1000);
-    const out = fn();
-    writes += 1;
-    return out;
-  };
-  const paced = { setField: (...args) => step(() => gh.setField(...args)) };
+  const pace = pacer(sleep);
+  const paced = { setField: (...args) => pace.step(() => gh.setField(...args)) };
   Object.assign(result, { added: [], repaired: [] });
   try {
     for (const i of repair) {
@@ -871,16 +905,14 @@ export function sync(gh, { exclude = [], approve = [], apply = false, journal = 
     }
     for (const i of add) {
       appendLine(journal, `adding: ${ref(i)} ${now}`);
-      const itemId = step(() => gh.addItem(project.id, i.nodeId));
+      const itemId = pace.step(() => gh.addItem(project.id, i.nodeId));
       appendLine(journal, `added: ${ref(i)} ${itemId}`);
       setStageAndFields(paced, project, itemId, i.fields);
       appendLine(journal, `fields: ${ref(i)} ${itemId}`);
       result.added.push(ref(i));
     }
   } catch (e) {
-    if (!/rate limit/i.test(e.message)) throw e;
-    const wait = /retry-after:?\s*(\d+)/i.exec(e.message)?.[1] ?? 60;
-    throw new QaError(`stopped by GitHub's rate limit after ${writes} writes; nothing else was written. Rerun sync --apply in ${wait} seconds to continue.`, 4);
+    throw pace.stopped(e);
   }
   return result;
 }
@@ -895,6 +927,7 @@ const USAGE = `usage: node tb-qa.mjs <command>
   deps    --spec <batch.json> [--log <run-log.md>] [--gate qa|merge|release] [--apply]
   report  [--run <id>] [--no-project]
   sync    [--exclude <repo#N>]... [--approve <repo#N>]... [--journal <path>] [--apply]
+          --rollback [--journal <path>] [--apply]
   check   <file>...
 exit: 0 ok, 1 error, 2 usage or spec, 3 gate or guard closed, 4 permission, 5 conflict, 6 sensitive content`;
 
@@ -917,6 +950,7 @@ export function main(argv, gh = createClient()) {
       exclude: { type: "string", multiple: true },
       approve: { type: "string", multiple: true },
       journal: { type: "string" },
+      rollback: { type: "boolean" },
     },
   });
   const [command, ...files] = positionals;
@@ -933,7 +967,7 @@ export function main(argv, gh = createClient()) {
   if (command === "pull") return pull(gh, spec(), common);
   if (command === "deps") return dependencies(gh, spec(), { ...common, gate: v.gate, apply: v.apply });
   if (command === "report") return report(gh, { run: v.run, ...common });
-  if (command === "sync") return sync(gh, { exclude: v.exclude, approve: v.approve, apply: v.apply, journal: v.journal ?? SYNC_JOURNAL });
+  if (command === "sync") return sync(gh, { exclude: v.exclude, approve: v.approve, apply: v.apply, rollback: v.rollback, journal: v.journal ?? SYNC_JOURNAL });
   if (command === "check" && files.length) {
     assertPublishable(Object.fromEntries(files.map((f) => [f, readFileSync(f, "utf8")])));
     return { clean: files };

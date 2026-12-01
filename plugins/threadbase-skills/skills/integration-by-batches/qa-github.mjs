@@ -207,6 +207,8 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
     addItem: (projectId, contentId) =>
       gql(`mutation($projectId:ID!,$contentId:ID!){ addProjectV2ItemById(input:{projectId:$projectId,contentId:$contentId}){ item{ id } } }`, { projectId, contentId })
         .addProjectV2ItemById.item.id,
+    archiveItem: (projectId, itemId) =>
+      gql(`mutation($projectId:ID!,$itemId:ID!){ archiveProjectV2Item(input:{projectId:$projectId,itemId:$itemId}){ item{ id } } }`, { projectId, itemId }),
     getItem(projectId, issueNodeId) {
       const nodes = gql(
         `query($id:ID!){ node(id:$id){ ... on Issue { projectItems(first:50,includeArchived:true){ nodes{ id project{ id }

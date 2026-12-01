@@ -97,6 +97,7 @@ export function fakeGitHub() {
       if (!item) db.items.push((item = { id: `PVTI_${next()}`, projectId, contentId, values: {} }));
       return item.id;
     },
+    archiveItem: (projectId, itemId) => (db.items.find((i) => i.projectId === projectId && i.id === itemId).archived = true),
     getItem(projectId, nodeId) {
       const item = db.items.find((i) => i.projectId === projectId && i.contentId === nodeId);
       return item ? { itemId: item.id, stage: item.values["QA Stage"] ?? null } : null;
@@ -110,7 +111,7 @@ export function fakeGitHub() {
     listItems(projectId) {
       const items = [];
       const skipped = {};
-      for (const i of db.items.filter((x) => x.projectId === projectId)) {
+      for (const i of db.items.filter((x) => x.projectId === projectId && !x.archived)) {
         const type = i.type ?? "ISSUE";
         if (type !== "ISSUE") {
           skipped[type] = (skipped[type] ?? 0) + 1;
