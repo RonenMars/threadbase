@@ -481,7 +481,7 @@ test("the fake counts every method outside its read list as a write", () => {
 test("report sends only GET requests and GraphQL queries", () => {
   const item = { type: "ISSUE", content: { number: 1, title: "t", url: "u", state: "OPEN", body: "", author: { login: "RonenMars" }, labels: { nodes: [{ name: "tb-qa" }] }, repository: { name: M } } };
   const calls = recordCalls(boardReply([item]), (gh) => report(gh));
-  assert.equal(calls.length, 4, "two title lookups, the project, the items");
+  assert.equal(calls.length, 5, "three title lookups, the project, the items");
   assert.deepEqual(writesIn(calls), []);
   // The check itself sees both kinds of write.
   assert.deepEqual(writesIn(recordCalls(() => ({}), (gh) => gh.addLabels(M, 1, ["x"]))), [{ method: "POST", path: `repos/RonenMars/${M}/issues/1/labels` }]);
@@ -622,7 +622,7 @@ test("bootstrap checks every field before its first write: one bad field among s
     return r;
   };
   const calls = recordCalls(reply, (gh) => fails(() => bootstrap(gh), 5, /field "Build" exists as NUMBER, expected TEXT/));
-  assert.equal(calls.length, 3, "two title lookups and the project, then the stop");
+  assert.equal(calls.length, 4, "three title lookups and the project, then the stop");
   assert.deepEqual(writesIn(calls), []);
 
   assert.deepEqual(fieldProblems([{ name: "Type", dataType: "TEXT" }, { name: "repo", dataType: "TEXT" }, { name: "Repos", dataType: "MULTI_SELECT" }], []), [

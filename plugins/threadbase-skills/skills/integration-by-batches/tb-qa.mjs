@@ -12,9 +12,9 @@ import {
 } from "./qa-body.mjs";
 import { createClient } from "./qa-github.mjs";
 
-export const PROJECT_TITLE = "Threadbase — ThreadWaves";
+export const PROJECT_TITLE = "ThreadWave";
 // A board with an old title is still the board: creating a second one would split the record.
-export const LEGACY_PROJECT_TITLES = ["Threadbase — Integration & QA"];
+export const LEGACY_PROJECT_TITLES = ["Threadbase — ThreadWaves", "Threadbase — Integration & QA"];
 const ACTIVE_QA = ["Ready for QA", "In QA", "Validated", "Landing"];
 const HOLD_STAGES = ["Needs Fix", "Blocked", "Cancelled"];
 // In STAGES order. Applies to new options only: bootstrap never recolors a board.
@@ -88,8 +88,33 @@ function waveLabels(spec) {
   ];
 }
 
-const DESCRIPTION = "AI-orchestrated integration, cross-repository coordination, quality validation, and release readiness across the Threadbase ecosystem.";
-const README = `## ThreadWaves
+const DESCRIPTION = "Roadmap, features and backlog, plus AI-orchestrated integration, cross-repository coordination, quality validation, and release readiness across the Threadbase ecosystem.";
+const README = `## ThreadWave
+
+Sequential integration. Coordinated validation.
+
+See what's next for Threadbase.
+Follow the roadmap and the features in flight, and the ThreadWaves that carry new features, improvements, and fixes through integration and validation before release.
+
+- **Roadmap:** planned work in Now, Next and Later.
+- **Features:** each feature by its Feature Stage, from Idea to Released.
+- **Backlog:** open issues not on the roadmap yet.
+- **Release:** features in Pre-release or Released.
+- **Coming in the next wave:** stages Queued, Building and Blocked.
+- **Currently being validated:** stages Ready for QA through Merged. Validated and merged changes are not released yet.
+- **Recently shipped:** stage Released only.
+
+Each wave card is an issue; its body holds the Wave Validation checklist and the Wave Build under test.
+The QA Stage field is a wave's status.
+No card, checkbox or stage authorizes a merge or a deployment.`;
+
+// The texts earlier bootstraps wrote, newest first. --rename replaces a text only while it is still exactly one of these.
+const EARLIER_DESCRIPTIONS = [
+  "AI-orchestrated integration, cross-repository coordination, quality validation, and release readiness across the Threadbase ecosystem.",
+  "Threadbase integration batches and manual QA",
+];
+const EARLIER_READMES = [
+  `## ThreadWaves
 
 Sequential integration. Coordinated validation.
 
@@ -102,14 +127,12 @@ Follow upcoming ThreadWaves as new features, improvements, and fixes progress th
 
 Each card is an issue; its body holds the Wave Validation checklist and the Wave Build under test.
 The QA Stage field is the status.
-No card, checkbox or stage authorizes a merge or a deployment.`;
-
-// The text older bootstraps wrote. --rename replaces it only while it is still exactly this.
-const OLD_DESCRIPTION = "Threadbase integration batches and manual QA";
-const OLD_README = `Integration batches and manual QA for Threadbase Mobile and Streamer.
+No card, checkbox or stage authorizes a merge or a deployment.`,
+  `Integration batches and manual QA for Threadbase Mobile and Streamer.
 Each card is an issue; its body holds the checklist and the build under test.
 QA Stage is the status. Ready for QA, Validated, Merged and Released mean different things, and nothing before Released is available to users.
-No card, checkbox or stage authorizes a merge.`;
+No card, checkbox or stage authorizes a merge.`,
+];
 
 // ---------- project ----------
 
@@ -179,19 +202,21 @@ export function bootstrap(gh, { dryRun = false, rename = false } = {}) {
   if (!project.shortDescription && !project.readme) {
     act("description and readme", () => gh.updateProject(project.id, { shortDescription: DESCRIPTION, readme: README }));
   }
-  if (LEGACY_PROJECT_TITLES.includes(project.title)) {
-    if (!rename) {
-      report.warnings.push(`the project is still titled "${project.title}" and is used as is; bootstrap --rename changes its title, description and README on GitHub`);
-    } else {
-      const untouched = (now, old) => !now || hash(now) === hash(old);
-      act(`rename project "${project.title}" to "${PROJECT_TITLE}"`, () =>
-        gh.updateProject(project.id, {
-          title: PROJECT_TITLE,
-          ...(untouched(project.shortDescription, OLD_DESCRIPTION) ? { shortDescription: DESCRIPTION } : {}),
-          ...(untouched(project.readme, OLD_README) ? { readme: README } : {}),
-        }),
-      );
-    }
+  const earlier = (now, texts) => !!now && texts.some((old) => hash(now) === hash(old));
+  const oldTitle = LEGACY_PROJECT_TITLES.includes(project.title);
+  const oldTexts = {
+    ...(earlier(project.shortDescription, EARLIER_DESCRIPTIONS) ? { shortDescription: DESCRIPTION } : {}),
+    ...(earlier(project.readme, EARLIER_READMES) ? { readme: README } : {}),
+  };
+  const textNames = Object.keys(oldTexts).map((k) => (k === "readme" ? "README" : "description")).join(" and ");
+  if (!rename && oldTitle) {
+    report.warnings.push(`the project is still titled "${project.title}" and is used as is; bootstrap --rename changes its title, description and README on GitHub`);
+  } else if (!rename && textNames) {
+    report.warnings.push(`the project ${textNames} is an earlier text and is kept; bootstrap --rename replaces it on GitHub`);
+  } else if (rename && (oldTitle || textNames)) {
+    act(oldTitle ? `rename project "${project.title}" to "${PROJECT_TITLE}"` : `update the project ${textNames}`, () =>
+      gh.updateProject(project.id, { ...(oldTitle ? { title: PROJECT_TITLE } : {}), ...oldTexts }),
+    );
   }
   for (const repo of REPOS) {
     if (project.repositories.includes(`${gh.owner}/${repo}`)) report.existing.push(`link ${repo}`);
