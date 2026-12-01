@@ -487,3 +487,30 @@ test("report sends only GET requests and GraphQL queries", () => {
   assert.deepEqual(writesIn(recordCalls(() => ({}), (gh) => gh.addLabels(M, 1, ["x"]))), [{ method: "POST", path: `repos/RonenMars/${M}/issues/1/labels` }]);
   assert.equal(writesIn(recordCalls(() => ({ data: {} }), (gh) => gh.updateProject("P1", {}))).length, 1);
 });
+
+const ISSUE_ITEM = {
+  type: "ISSUE",
+  content: { number: 7, title: "t", url: "u", state: "OPEN", body: "b", author: { login: "RonenMars" }, labels: { nodes: [{ name: "tb-qa" }, { name: "P1" }] }, repository: { name: M } },
+  stage: { name: "Queued" }, run: { text: "r1" }, build: null, scope: null,
+};
+const ISSUE_SHAPE = { type: "ISSUE", repo: M, number: 7, title: "t", url: "u", body: "b", author: "RonenMars", labels: ["tb-qa", "P1"], stage: "Queued", run: "r1", build: "", scope: "" };
+
+// A PR and a draft come back with empty content under the Issue fragment; a card you cannot see has none.
+test("listItems returns issues with labels, body and author, and counts what it skips", () => {
+  const items = [ISSUE_ITEM, { type: "PULL_REQUEST", content: {} }, { type: "DRAFT_ISSUE", content: {} }, { type: "REDACTED", content: null }];
+  let result;
+  recordCalls(boardReply(items), (gh) => (result = gh.listItems("P1")));
+  assert.deepEqual(result, { items: [ISSUE_SHAPE], skipped: { PULL_REQUEST: 1, DRAFT_ISSUE: 1, REDACTED: 1 } });
+});
+
+test("the fake's listItems has the client's shape and skips PRs and drafts", () => {
+  const w = world();
+  publish(w.gh, mobileSpec(), { logPath: newLog() });
+  const projectId = w.db.projects[0].id;
+  w.db.items.push({ id: "PVTI_pr", projectId, type: "PULL_REQUEST", values: {} }, { id: "PVTI_d", projectId, type: "DRAFT_ISSUE", values: {} });
+  const { items, skipped } = w.gh.listItems(projectId);
+  assert.deepEqual(skipped, { PULL_REQUEST: 1, DRAFT_ISSUE: 1 });
+  assert.equal(items.length, 1);
+  assert.deepEqual(Object.keys(items[0]).sort(), Object.keys(ISSUE_SHAPE).sort());
+  assert.ok(items[0].labels.includes("tb-qa") && items[0].body.includes("tb-qa:repo=") && items[0].author === "RonenMars");
+});

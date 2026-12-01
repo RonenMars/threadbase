@@ -94,11 +94,24 @@ export function fakeGitHub() {
       const f = project(projectId).fields.find((x) => x.id === fieldId);
       db.items.find((i) => i.id === itemId).values[f.name] = value.singleSelectOptionId ? f.options.find((o) => o.id === value.singleSelectOptionId).name : value.text;
     },
-    listItems: (projectId) =>
-      db.items.filter((i) => i.projectId === projectId).map((i) => {
+    // An item with a `type` other than ISSUE stands for a pull request or draft card.
+    listItems(projectId) {
+      const items = [];
+      const skipped = {};
+      for (const i of db.items.filter((x) => x.projectId === projectId)) {
+        const type = i.type ?? "ISSUE";
+        if (type !== "ISSUE") {
+          skipped[type] = (skipped[type] ?? 0) + 1;
+          continue;
+        }
         const issue = db.issues.find((x) => x.nodeId === i.contentId);
-        return { repo: issue.repo, number: issue.number, title: issue.title, url: issue.url, stage: i.values["QA Stage"] ?? "", run: i.values["Integration Run"] ?? "", build: i.values.Build ?? "", scope: i.values["QA Scope"] ?? "" };
-      }),
+        items.push({
+          type, repo: issue.repo, number: issue.number, title: issue.title, url: issue.url, body: issue.body, author: issue.author, labels: [...issue.labels],
+          stage: i.values["QA Stage"] ?? "", run: i.values["Integration Run"] ?? "", build: i.values.Build ?? "", scope: i.values["QA Scope"] ?? "",
+        });
+      }
+      return copy({ items, skipped });
+    },
   };
 
   // Every call outside the read list is recorded as a write; db.fail.set(name, error) makes one call fail.

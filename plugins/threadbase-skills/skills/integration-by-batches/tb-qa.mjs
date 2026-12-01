@@ -637,7 +637,7 @@ export function pull(gh, spec, { logPath, project: useProject = true } = {}) {
 
 export function report(gh, { run, project: useProject = true } = {}) {
   let items;
-  if (useProject) items = gh.listItems(loadProject(gh).id);
+  if (useProject) items = gh.listItems(loadProject(gh).id).items;
   else {
     items = REPOS.flatMap((repo) =>
       gh.listQaIssues(repo).map((i) => {

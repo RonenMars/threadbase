@@ -214,22 +214,32 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
     listItems(projectId) {
       const text = (name) => `fieldValueByName(name:"${name}"){ ... on ProjectV2ItemFieldTextValue { text } ... on ProjectV2ItemFieldSingleSelectValue { name } }`;
       const items = [];
+      const skipped = {};
       let after = null;
       do {
+        // ponytail: an issue's first 100 labels only; no issue here comes near that.
         const page = gql(
           `query($id:ID!,$after:String){ node(id:$id){ ... on ProjectV2 { items(first:100,after:$after){ pageInfo{ hasNextPage endCursor }
-            nodes{ content{ ... on Issue { number title url state repository{ name } } }
+            nodes{ type content{ ... on Issue { number title url state body author{ login } labels(first:100){ nodes{ name } } repository{ name } } }
               stage: ${text("QA Stage")} run: ${text("Integration Run")} build: ${text("Build")} scope: ${text("QA Scope")} } } } } }`,
           { id: projectId, after },
         ).node.items;
         for (const n of page.nodes) {
-          if (!n.content?.number) continue;
+          // Pull requests, drafts and cards hidden from this token are not issues: counted, never read.
+          if (n.type !== "ISSUE") {
+            skipped[n.type] = (skipped[n.type] ?? 0) + 1;
+            continue;
+          }
+          const c = n.content;
           const v = (f) => f?.name ?? f?.text ?? "";
-          items.push({ repo: n.content.repository.name, number: n.content.number, title: n.content.title, url: n.content.url, stage: v(n.stage), run: v(n.run), build: v(n.build), scope: v(n.scope) });
+          items.push({
+            type: n.type, repo: c.repository.name, number: c.number, title: c.title, url: c.url, body: c.body ?? "", author: c.author?.login,
+            labels: c.labels.nodes.map((l) => l.name), stage: v(n.stage), run: v(n.run), build: v(n.build), scope: v(n.scope),
+          });
         }
         after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
       } while (after);
-      return items;
+      return { items, skipped };
     },
   };
 }
