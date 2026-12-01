@@ -6,7 +6,7 @@ import { appendFileSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
-  QaError, REPOS, SCOPES, STAGES, assertPublishable, buildIdentity, getSection, hash, logLines, logVerdict,
+  QaError, REPOS, SCOPES, STAGES, assertPublishable, findSensitive, buildIdentity, getSection, hash, logLines, logVerdict,
   mergeBody, ownPrs, parseChecklist, parseMarker, parseState, parseVerdicts, validateSpec, verifyBuild, withState,
   REPO_INFO, unnumberedTitle, waveId, waveRunId, waveTitle,
 } from "./qa-body.mjs";
@@ -746,15 +746,23 @@ function readOpenIssues(gh, warnings) {
   });
 }
 
+/** Why an issue waits for --approve: rule names only, never the matched value. */
+const holdRules = (gh, i) => [
+  ...findSensitive(`${i.title}\n${i.body}`),
+  ...(i.labels.includes("security") ? ["security label"] : []),
+  ...(i.author !== gh.owner ? ["author is not the owner"] : []),
+];
+
 /** Adds open Threadbase issues to the board as cards. A dry run unless `apply`. */
-export function sync(gh, { exclude = [] } = {}) {
+export function sync(gh, { exclude = [], approve = [] } = {}) {
   const warnings = [];
   const project = loadProject(gh);
   const carded = new Set(gh.listItems(project.id).items.map(ref));
   const counts = {};
   const add = [];
+  const held = [];
   for (const [repo, open] of readOpenIssues(gh, warnings)) {
-    const c = (counts[repo] = { issues: 0, pulls: 0, waves: 0, carded: 0, excluded: 0, add: 0 });
+    const c = (counts[repo] = { issues: 0, pulls: 0, waves: 0, carded: 0, excluded: 0, held: 0, add: 0 });
     for (const i of open) {
       if (i.pr) c.pulls += 1;
       else {
@@ -763,13 +771,21 @@ export function sync(gh, { exclude = [] } = {}) {
         else if (carded.has(ref(i))) c.carded += 1;
         else if (exclude.includes(ref(i))) c.excluded += 1;
         else {
-          c.add += 1;
-          add.push(i);
+          const rules = holdRules(gh, i);
+          if (rules.length && !approve.includes(ref(i))) {
+            c.held += 1;
+            held.push({ issue: ref(i), rules });
+          } else {
+            c.add += 1;
+            add.push({ ...i, rules });
+          }
         }
       }
     }
   }
-  return { dryRun: true, project: project.title, counts, add: add.map((i) => ({ issue: ref(i), title: i.title })), warnings };
+  for (const a of approve) if (!add.some((i) => i.rules.length && ref(i) === a)) warnings.push(`--approve ${a} ignored: it is not a held issue`);
+  // An approved issue's title is still held content: it is never printed.
+  return { dryRun: true, project: project.title, counts, add: add.map((i) => (i.rules.length ? { issue: ref(i), approved: true } : { issue: ref(i), title: i.title })), held, warnings };
 }
 
 // ---------- CLI ----------
@@ -781,7 +797,7 @@ const USAGE = `usage: node tb-qa.mjs <command>
   pull    --spec <batch.json> --log <run-log.md> [--no-project]
   deps    --spec <batch.json> [--log <run-log.md>] [--gate qa|merge|release] [--apply]
   report  [--run <id>] [--no-project]
-  sync    [--exclude <repo#N>]...
+  sync    [--exclude <repo#N>]... [--approve <repo#N>]...
   check   <file>...
 exit: 0 ok, 1 error, 2 usage or spec, 3 gate or guard closed, 4 permission, 5 conflict, 6 sensitive content`;
 
@@ -802,6 +818,7 @@ export function main(argv, gh = createClient()) {
       "keep-remote": { type: "string", multiple: true },
       overwrite: { type: "string", multiple: true },
       exclude: { type: "string", multiple: true },
+      approve: { type: "string", multiple: true },
     },
   });
   const [command, ...files] = positionals;
@@ -818,7 +835,7 @@ export function main(argv, gh = createClient()) {
   if (command === "pull") return pull(gh, spec(), common);
   if (command === "deps") return dependencies(gh, spec(), { ...common, gate: v.gate, apply: v.apply });
   if (command === "report") return report(gh, { run: v.run, ...common });
-  if (command === "sync") return sync(gh, { exclude: v.exclude });
+  if (command === "sync") return sync(gh, { exclude: v.exclude, approve: v.approve });
   if (command === "check" && files.length) {
     assertPublishable(Object.fromEntries(files.map((f) => [f, readFileSync(f, "utf8")])));
     return { clean: files };

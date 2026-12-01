@@ -81,8 +81,8 @@ test("sync lists open issues not yet on the board and skips pull requests, wave 
   const r = run(w, "--exclude", `${S}#7`);
   assert.equal(r.dryRun, true);
   assert.deepEqual(refs(r.add), [`${M}#1`, `${S}#8`, "threadbase-website#9"]);
-  assert.deepEqual(r.counts[M], { issues: 7, pulls: 1, waves: 3, carded: 3, excluded: 0, add: 1 });
-  assert.deepEqual(r.counts[S], { issues: 2, pulls: 0, waves: 0, carded: 0, excluded: 1, add: 1 });
+  assert.deepEqual(r.counts[M], { issues: 7, pulls: 1, waves: 3, carded: 3, excluded: 0, held: 0, add: 1 });
+  assert.deepEqual(r.counts[S], { issues: 2, pulls: 0, waves: 0, carded: 0, excluded: 1, held: 0, add: 1 });
   assert.deepEqual(w.db.writes, []);
 });
 
@@ -130,4 +130,41 @@ test("sync reads every page of open issues through the real client", () => {
   const calls = recordCalls(reply, (gh) => (r = main(["sync"], gh)));
   assert.equal(r.counts[M].add, 150);
   assert.deepEqual(calls.filter((c) => c.path?.startsWith(`repos/RonenMars/${M}/issues`)).map((c) => c.path), [1, 2].map((p) => `repos/RonenMars/${M}/issues?state=open&per_page=100&page=${p}`));
+});
+
+// ---------- 3 held issues ----------
+
+/** Three held issues whose title, body and author must never be printed. */
+function heldWorld() {
+  const w = world();
+  issue(w, M, 21, { title: "HELD-TITLE-21", body: "see /Users/alice/private-notes" });
+  issue(w, M, 22, { title: "HELD-TITLE-22", labels: ["security", "P1"] });
+  issue(w, S, 23, { title: "HELD-TITLE-23", author: "someone-else", body: "<!-- tb-qa:repo=threadbase-streamer;run=r;batch=B9 -->" });
+  issue(w, S, 24, { title: "plain" });
+  return w;
+}
+const SECRETS = ["HELD-TITLE", "/Users/alice", "private-notes", "someone-else"];
+const leaks = (out) => SECRETS.filter((x) => JSON.stringify(out).includes(x));
+
+test("sensitive, security-labelled and non-owner issues are held by number and rule, never by value", () => {
+  const w = heldWorld();
+  const r = run(w);
+  assert.deepEqual(refs(r.add), [`${S}#24`]);
+  assert.deepEqual(r.held, [
+    { issue: `${M}#21`, rules: ["local path"] },
+    { issue: `${M}#22`, rules: ["security label"] },
+    { issue: `${S}#23`, rules: ["author is not the owner"] },
+  ]);
+  assert.equal(r.counts[M].held, 2);
+  assert.deepEqual(leaks(r), []);
+});
+
+test("--approve adds a held issue without printing its title; on anything else it is ignored with a warning", () => {
+  const w = heldWorld();
+  issue(w, M, 25, { labels: ["tb-qa"] });
+  const r = run(w, "--approve", `${M}#21`, "--approve", `${S}#23`, "--approve", `${S}#24`, "--approve", `${M}#25`);
+  assert.deepEqual(r.add, [{ issue: `${M}#21`, approved: true }, { issue: `${S}#23`, approved: true }, { issue: `${S}#24`, title: "plain" }]);
+  assert.deepEqual(refs(r.held), [`${M}#22`]);
+  assert.deepEqual(r.warnings, [`--approve ${S}#24 ignored: it is not a held issue`, `--approve ${M}#25 ignored: it is not a held issue`]);
+  assert.deepEqual(leaks(r), []);
 });
