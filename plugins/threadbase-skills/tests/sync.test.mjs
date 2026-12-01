@@ -41,7 +41,7 @@ function syncReply({ method, path, query }) {
 
 test("a sync dry run through the real client sends only GET requests and no mutation", () => {
   let result;
-  const calls = recordCalls(syncReply, (gh) => (result = main(["sync"], gh)));
+  const calls = recordCalls(syncReply, (gh) => (result = main(["sync", "--journal", journalPath()], gh)));
   assert.deepEqual(writesIn(calls), []);
   assert.equal(result.dryRun, true);
   // Not vacuous: it read every repo's open issues and the board's cards.
@@ -129,7 +129,7 @@ test("sync reads every page of open issues through the real client", () => {
     return /[?&]page=1(&|$)/.test(call.path) ? many.slice(0, 100) : /[?&]page=2(&|$)/.test(call.path) ? many.slice(100) : [];
   };
   let r;
-  const calls = recordCalls(reply, (gh) => (r = main(["sync"], gh)));
+  const calls = recordCalls(reply, (gh) => (r = main(["sync", "--journal", journalPath()], gh)));
   assert.equal(r.counts[M].add, 150);
   assert.deepEqual(calls.filter((c) => c.path?.startsWith(`repos/RonenMars/${M}/issues`)).map((c) => c.path), [1, 2].map((p) => `repos/RonenMars/${M}/issues?state=open&per_page=100&page=${p}`));
 });
