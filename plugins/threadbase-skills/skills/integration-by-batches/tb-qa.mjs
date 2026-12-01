@@ -118,14 +118,17 @@ function loadProject(gh) {
   return { ...project, field };
 }
 
-function setStageAndFields(gh, project, itemId, values) {
+export function setStageAndFields(gh, project, itemId, values) {
   for (const [name, value] of Object.entries(values)) {
     const field = project.field(name);
-    if (field.dataType === "SINGLE_SELECT") {
-      const opt = field.options.find((o) => o.name === value);
-      if (!opt) throw new QaError(`field "${name}" has no option "${value}"; run: tb-qa.mjs bootstrap`, 1);
-      gh.setField(project.id, itemId, field.id, { singleSelectOptionId: opt.id });
-    } else gh.setField(project.id, itemId, field.id, { text: value });
+    const optionId = (v) => {
+      const opt = field.options.find((o) => o.name === v);
+      if (!opt) throw new QaError(`field "${name}" has no option "${v}"; run: tb-qa.mjs bootstrap`, 1);
+      return opt.id;
+    };
+    if (field.dataType === "SINGLE_SELECT") gh.setField(project.id, itemId, field.id, { singleSelectOptionId: optionId(value) });
+    else if (field.dataType === "MULTI_SELECT") gh.setField(project.id, itemId, field.id, { multiSelectOptionIds: value.map(optionId) });
+    else gh.setField(project.id, itemId, field.id, { text: value });
   }
 }
 
@@ -177,7 +180,7 @@ export function bootstrap(gh, { dryRun = false, rename = false } = {}) {
     const missing = (want.options ?? []).filter((o) => !have.options.some((h) => h.name === o.name));
     if (missing.length) {
       const keep = have.options.map(({ id, name, color, description }) => ({ id, name, color, description: description ?? "" }));
-      act(`options ${missing.map((o) => o.name).join(", ")} on ${want.name}`, () => gh.updateFieldOptions(have.id, [...keep, ...missing]));
+      act(`options ${missing.map((o) => o.name).join(", ")} on ${want.name}`, () => gh.updateFieldOptions(have.id, [...keep, ...missing], have.dataType));
     } else report.existing.push(`field ${want.name}`);
   }
 

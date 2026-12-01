@@ -5,7 +5,7 @@ import {
   buildIdentity, canCarry, findSensitive, getSection, hash, ownPrs, parseState, validateSpec, verifyBuild, withState,
 } from "../skills/integration-by-batches/qa-body.mjs";
 import { createClient } from "../skills/integration-by-batches/qa-github.mjs";
-import { PROJECT_TITLE, bootstrap, dependencies, publish, pull, report, stageProblems } from "../skills/integration-by-batches/tb-qa.mjs";
+import { PROJECT_TITLE, bootstrap, dependencies, publish, pull, report, setStageAndFields, stageProblems } from "../skills/integration-by-batches/tb-qa.mjs";
 import { fakeGitHub } from "./fake-github.mjs";
 import {
   M, S, approve, boardReply, dep, fails, mobileBuild, mobileSpec, newLog, read, recordCalls, sha, streamerBuild, streamerSpec, world, writesIn,
@@ -493,7 +493,7 @@ const ISSUE_ITEM = {
   content: { number: 7, title: "t", url: "u", state: "OPEN", body: "b", author: { login: "RonenMars" }, labels: { nodes: [{ name: "tb-qa" }, { name: "P1" }] }, repository: { name: M } },
   stage: { name: "Queued" }, run: { text: "r1" }, build: null, scope: null,
 };
-const ISSUE_SHAPE = { type: "ISSUE", repo: M, number: 7, title: "t", url: "u", body: "b", author: "RonenMars", labels: ["tb-qa", "P1"], stage: "Queued", run: "r1", build: "", scope: "" };
+const ISSUE_SHAPE = { type: "ISSUE", repo: M, number: 7, title: "t", url: "u", body: "b", author: "RonenMars", labels: ["tb-qa", "P1"], stage: "Queued", run: "r1", build: "", scope: "", repos: [], workType: [], tags: [] };
 
 // A PR and a draft come back with empty content under the Issue fragment; a card you cannot see has none.
 test("listItems returns issues with labels, body and author, and counts what it skips", () => {
@@ -541,4 +541,75 @@ test("report counts only wave records, keeps stageless ones, and prints the same
   assert.deepEqual(numbers, { "In QA": [onlyTbQa], "(no stage)": [stageless, byMarker], Queued: [repoLabel] });
   assert.equal(r.total, 4);
   assert.deepEqual(Object.keys(r.byStage["In QA"][0]).sort(), ["build", "number", "repo", "run", "scope", "stage", "title", "url"]);
+});
+
+// Schema checked live: ProjectV2MultiSelectField.multiSelectOptions, ProjectV2ItemFieldMultiSelectValue.options, multiSelectOptionIds.
+test("multi-select fields send their own inputs; single-select and text send what they did before", () => {
+  const sent = (reply, run) => {
+    const inputs = [];
+    const gh = createClient({
+      exec: (args, input) => {
+        const body = JSON.parse(input);
+        inputs.push(body);
+        return JSON.stringify(reply(body));
+      },
+    });
+    run(gh);
+    return inputs;
+  };
+  const input = (run) => sent(() => ({ data: {} }), run).map((b) => b.variables.input);
+  const opt = (name, id) => ({ ...(id ? { id } : {}), name, color: "GRAY", description: "" });
+
+  assert.deepEqual(input((gh) => gh.createField("P1", { name: "Tags", dataType: "MULTI_SELECT", options: [opt("ux")] })), [
+    { projectId: "P1", name: "Tags", dataType: "MULTI_SELECT", multiSelectOptions: [opt("ux")] },
+  ]);
+  assert.deepEqual(input((gh) => gh.createField("P1", { name: "QA Scope", dataType: "SINGLE_SELECT", options: [opt("Paired")] })), [
+    { projectId: "P1", name: "QA Scope", dataType: "SINGLE_SELECT", singleSelectOptions: [opt("Paired")] },
+  ]);
+  assert.deepEqual(input((gh) => gh.createField("P1", { name: "Build", dataType: "TEXT" })), [{ projectId: "P1", name: "Build", dataType: "TEXT" }]);
+  assert.deepEqual(input((gh) => gh.updateFieldOptions("F1", [opt("ux", "o1"), opt("ci")], "MULTI_SELECT")), [
+    { fieldId: "F1", multiSelectOptions: [opt("ux", "o1"), opt("ci")] },
+  ]);
+  assert.deepEqual(input((gh) => gh.updateFieldOptions("F2", [opt("Paired", "s1")], "SINGLE_SELECT")), [{ fieldId: "F2", singleSelectOptions: [opt("Paired", "s1")] }]);
+
+  // A rerun reads a multi-select field's options under the same `options` key as a single-select one.
+  const tags = { __typename: "ProjectV2MultiSelectField", id: "F1", databaseId: 1, name: "Tags", dataType: "MULTI_SELECT", multiSelectOptions: [opt("ux", "o1")] };
+  const node = { id: "P1", number: 2, title: PROJECT_TITLE, fields: { nodes: [tags] }, repositories: { nodes: [] }, views: { nodes: [] } };
+  let project;
+  const [read] = sent(() => ({ data: { node } }), (gh) => (project = gh.getProject("P1")));
+  assert.match(read.query, /\.\.\. on ProjectV2MultiSelectField \{ multiSelectOptions \{ id name color description \} \}/);
+  assert.deepEqual(project.fields, [{ __typename: "ProjectV2MultiSelectField", id: "F1", databaseId: 1, name: "Tags", dataType: "MULTI_SELECT", options: [opt("ux", "o1")] }]);
+
+  const fields = [
+    { id: "F1", name: "Tags", dataType: "MULTI_SELECT", options: [opt("ux", "o1"), opt("ci", "o2")] },
+    { id: "F2", name: "QA Stage", dataType: "SINGLE_SELECT", options: [opt("Queued", "s1")] },
+    { id: "F3", name: "Build", dataType: "TEXT" },
+  ];
+  const board = { id: "P1", field: (name) => fields.find((f) => f.name === name) };
+  assert.deepEqual(input((gh) => setStageAndFields(gh, board, "I1", { Tags: ["ci", "ux"], "QA Stage": "Queued", Build: "b1" })), [
+    { projectId: "P1", itemId: "I1", fieldId: "F1", value: { multiSelectOptionIds: ["o2", "o1"] } },
+    { projectId: "P1", itemId: "I1", fieldId: "F2", value: { singleSelectOptionId: "s1" } },
+    { projectId: "P1", itemId: "I1", fieldId: "F3", value: { text: "b1" } },
+  ]);
+  fails(() => setStageAndFields(createClient({ exec: () => "{}" }), board, "I1", { Tags: ["ux", "nope"] }), 1, /no option "nope"/);
+
+  const item = { ...ISSUE_ITEM, repos: { options: [{ name: M }, { name: S }] }, workType: null, tags: { options: [{ name: "ux" }] } };
+  let result;
+  const [list] = sent(boardReply([item]), (gh) => (result = gh.listItems("P1")));
+  assert.match(list.query, /repos: fieldValueByName\(name:"Repos"\)\{[^\n]*?ProjectV2ItemFieldMultiSelectValue \{ options \{ name \} \} \} workType:/);
+  assert.match(list.query, /workType: fieldValueByName\(name:"Work Type"\)/);
+  assert.match(list.query, /tags: fieldValueByName\(name:"Tags"\)/);
+  assert.deepEqual(result.items, [{ ...ISSUE_SHAPE, repos: [M, S], workType: [], tags: ["ux"] }]);
+});
+
+test("the fake stores multi-select options and values the way the client reads them", () => {
+  const w = world();
+  const p = w.db.projects[0];
+  w.gh.createField(p.id, { name: "Tags", dataType: "MULTI_SELECT", options: [{ name: "ux", color: "GRAY", description: "" }, { name: "ci", color: "GRAY", description: "" }] });
+  const tags = w.gh.getProject(p.id).fields.find((f) => f.name === "Tags");
+  assert.deepEqual(tags.options.map((o) => o.name), ["ux", "ci"]);
+  const { itemId } = publish(w.gh, mobileSpec(), { logPath: newLog() });
+  w.gh.setField(p.id, itemId, tags.id, { multiSelectOptionIds: tags.options.map((o) => o.id) });
+  const [listed] = w.gh.listItems(p.id).items;
+  assert.deepEqual([listed.tags, listed.repos, listed.workType], [["ux", "ci"], [], []]);
 });

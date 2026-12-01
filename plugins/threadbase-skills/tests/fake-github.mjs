@@ -92,7 +92,8 @@ export function fakeGitHub() {
     },
     setField(projectId, itemId, fieldId, value) {
       const f = project(projectId).fields.find((x) => x.id === fieldId);
-      db.items.find((i) => i.id === itemId).values[f.name] = value.singleSelectOptionId ? f.options.find((o) => o.id === value.singleSelectOptionId).name : value.text;
+      const name = (id) => f.options.find((o) => o.id === id).name;
+      db.items.find((i) => i.id === itemId).values[f.name] = value.multiSelectOptionIds?.map(name) ?? (value.singleSelectOptionId ? name(value.singleSelectOptionId) : value.text);
     },
     // An item with a `type` other than ISSUE stands for a pull request or draft card.
     listItems(projectId) {
@@ -108,6 +109,7 @@ export function fakeGitHub() {
         items.push({
           type, repo: issue.repo, number: issue.number, title: issue.title, url: issue.url, body: issue.body, author: issue.author, labels: [...issue.labels],
           stage: i.values["QA Stage"] ?? "", run: i.values["Integration Run"] ?? "", build: i.values.Build ?? "", scope: i.values["QA Scope"] ?? "",
+          repos: i.values.Repos ?? [], workType: i.values["Work Type"] ?? [], tags: i.values.Tags ?? [],
         });
       }
       return copy({ items, skipped });
