@@ -18,6 +18,23 @@ const OLD_README = `Integration batches and manual QA for Threadbase Mobile and 
 Each card is an issue; its body holds the checklist and the build under test.
 QA Stage is the status. Ready for QA, Validated, Merged and Released mean different things, and nothing before Released is available to users.
 No card, checkbox or stage authorizes a merge.`;
+// What the ThreadWaves bootstrap wrote, before the board became ThreadWave (Project #2 today).
+const WAVES_TITLE = "Threadbase — ThreadWaves";
+const WAVES_DESCRIPTION = "AI-orchestrated integration, cross-repository coordination, quality validation, and release readiness across the Threadbase ecosystem.";
+const WAVES_README = `## ThreadWaves
+
+Sequential integration. Coordinated validation.
+
+See what's next for Threadbase.
+Follow upcoming ThreadWaves as new features, improvements, and fixes progress through integration and validation before release.
+
+- **Coming in the next wave:** stages Queued, Building and Blocked.
+- **Currently being validated:** stages Ready for QA through Merged. Validated and merged changes are not released yet.
+- **Recently shipped:** stage Released only.
+
+Each card is an issue; its body holds the Wave Validation checklist and the Wave Build under test.
+The QA Stage field is the status.
+No card, checkbox or stage authorizes a merge or a deployment.`;
 const OLD_VIEWS = {
   "Wave Pipeline": "Integration Pipeline",
   "Mobile Waves": "Mobile QA",
@@ -38,6 +55,7 @@ const OLD_FILTERS = {
 };
 const WAVES = "label:threadwave,tb-qa";
 const NEW_VIEWS = ["Wave Pipeline", "Active Waves", "Mobile Waves", "Streamer Waves", "Ready for Validation", "Blocked Waves", "Upcoming Waves", "Wave History"];
+const PLANNING_VIEWS = ["Roadmap", "Features", "Backlog", "Release"];
 
 /** A board exactly as the pre-ThreadWave bootstrap left it. */
 function oldBoard() {
@@ -63,14 +81,16 @@ function liveBoard() {
 }
 const filterOf = (p, name) => p.views.find((v) => v.name === name).filter;
 
-test("a new board carries the ThreadWave identity and the eight views", () => {
+test("a new board carries the ThreadWave identity, the eight wave views and the planning views", () => {
   const w = fakeGitHub();
   bootstrap(w.gh);
   const [p] = w.db.projects;
-  assert.equal(p.title, "Threadbase — ThreadWaves");
-  assert.equal(p.shortDescription, "AI-orchestrated integration, cross-repository coordination, quality validation, and release readiness across the Threadbase ecosystem.");
+  assert.equal(p.title, "ThreadWave");
+  assert.match(p.shortDescription, /^Roadmap, features and backlog, plus AI-orchestrated integration/);
+  assert.match(p.readme, /^## ThreadWave\n/);
   assert.match(p.readme, /See what's next for Threadbase/);
-  assert.deepEqual(p.views.map((v) => v.name), NEW_VIEWS);
+  for (const view of ["Roadmap", "Features", "Backlog", "Release"]) assert.match(p.readme, new RegExp(`\\*\\*${view}:\\*\\*`), view);
+  assert.deepEqual(p.views.map((v) => v.name), [...NEW_VIEWS, ...PLANNING_VIEWS]);
   const filter = (name) => views("o").find((v) => v.name === name).filter;
   assert.equal(filter("Upcoming Waves"), 'label:"threadwave:preview" -qa-stage:Released,Cancelled');
   assert.equal(filter("Active Waves"), "label:threadwave,tb-qa -qa-stage:Queued,Merged,Released,Cancelled");
@@ -92,7 +112,7 @@ test("stage colours follow the ThreadWave meaning; the stage names are unchanged
 });
 
 test("a board with the old title is used, never duplicated or renamed without --rename", () => {
-  assert.deepEqual(LEGACY_PROJECT_TITLES, [OLD_TITLE]);
+  assert.deepEqual(LEGACY_PROJECT_TITLES, [WAVES_TITLE, OLD_TITLE]);
   const { w, p } = oldBoard();
   const result = bootstrap(w.gh);
   assert.equal(w.db.projects.length, 1);
@@ -105,8 +125,8 @@ test("a board with the old title is used, never duplicated or renamed without --
 test("old view names count as present: only Active Waves is new, and nothing is renamed without --rename", () => {
   const { w, p } = oldBoard();
   const result = bootstrap(w.gh);
-  assert.deepEqual(p.views.map((v) => v.name), [...Object.values(OLD_VIEWS), "Active Waves"]);
-  assert.deepEqual(result.created.filter((c) => c.startsWith("view ")), ["view Active Waves"]);
+  assert.deepEqual(p.views.map((v) => v.name), [...Object.values(OLD_VIEWS), "Active Waves", ...PLANNING_VIEWS]);
+  assert.deepEqual(result.created.filter((c) => c.startsWith("view ")), ["Active Waves", ...PLANNING_VIEWS].map((v) => `view ${v}`));
   for (const [now, old] of Object.entries(OLD_VIEWS)) assert.match(result.manual.join("\n"), new RegExp(`View "${old}": bootstrap --rename renames it to "${now}"`));
   assert.equal(p.views.find((v) => v.name === "Release Preview").filter, OLD_PREVIEW);
   assert.doesNotMatch(result.manual.join("\n"), /cannot/);
@@ -121,7 +141,7 @@ test("--rename renames the earlier views and moves the old preview filter, and a
   assert.ok(dry.created.includes('filter of view "Upcoming Waves"'));
 
   const result = bootstrap(w.gh, { rename: true });
-  assert.deepEqual(p.views.map((v) => v.name), [...Object.keys(OLD_VIEWS), "Active Waves"]);
+  assert.deepEqual(p.views.map((v) => v.name), [...Object.keys(OLD_VIEWS), "Active Waves", ...PLANNING_VIEWS]);
   assert.deepEqual(p.views.slice(0, ids.length).map((v) => v.id), ids, "renamed in place, not recreated");
   for (const want of views("RonenMars")) assert.equal(p.views.find((v) => v.name === want.name).filter, want.filter, want.name);
   assert.doesNotMatch([...result.manual, ...result.warnings].join("\n"), /rename|different filter/);
@@ -169,7 +189,7 @@ test("--rename moves an old board to the new identity and keeps text a person wr
   const a = oldBoard();
   bootstrap(a.w.gh, { rename: true });
   assert.equal(a.p.title, PROJECT_TITLE);
-  assert.match(a.p.shortDescription, /^AI-orchestrated/);
+  assert.match(a.p.shortDescription, /^Roadmap, features and backlog/);
   assert.match(a.p.readme, /ThreadWave/);
 
   const b = oldBoard();
@@ -350,4 +370,59 @@ test("a filter already in the new form is left alone, and without --rename no ol
   assert.equal(filterOf(p, "Streamer Waves"), OLD_FILTERS["Streamer Waves"]);
   const warned = result.warnings.filter((x) => /different filter/.test(x)).map((x) => /^view "([^"]+)"/.exec(x)[1]);
   assert.deepEqual(warned, ["Wave Pipeline", "Active Waves", "Streamer Waves", "Upcoming Waves"]);
+});
+
+test("each earlier title is found and used; --rename moves it to ThreadWave", () => {
+  assert.equal(PROJECT_TITLE, "ThreadWave");
+  for (const title of [WAVES_TITLE, OLD_TITLE]) {
+    const { w, p } = oldBoard();
+    p.title = title;
+    const result = bootstrap(w.gh);
+    assert.equal(w.db.projects.length, 1, title);
+    assert.equal(p.title, title);
+    assert.match(result.warnings.join(), new RegExp(`still titled "${title}".*--rename`));
+    assert.ok(publish(w.gh, mobileSpec(), { logPath: newLog() }).itemId, `publish finds "${title}"`);
+    bootstrap(w.gh, { rename: true });
+    assert.equal(p.title, "ThreadWave", title);
+  }
+});
+
+test("each earlier description and README is replaced under --rename, even on a board already titled ThreadWave", () => {
+  const texts = [
+    ["shortDescription", WAVES_DESCRIPTION],
+    ["shortDescription", OLD_DESCRIPTION],
+    ["readme", WAVES_README],
+    ["readme", OLD_README],
+  ];
+  for (const [key, text] of texts) {
+    const w = fakeGitHub();
+    bootstrap(w.gh);
+    const [p] = w.db.projects;
+    const now = p[key];
+    p[key] = text;
+    w.db.writes.length = 0;
+    assert.match(bootstrap(w.gh).warnings.join(), /earlier .*--rename/, text.slice(0, 30));
+    assert.equal(p[key], text, "left without --rename");
+    assert.deepEqual(w.db.writes, []);
+    bootstrap(w.gh, { rename: true });
+    assert.equal(p[key], now, text.slice(0, 30));
+    assert.equal(p.title, "ThreadWave");
+  }
+});
+
+test("--rename leaves a text a person edited, and a board titled ThreadWave is found, not duplicated", () => {
+  const w = fakeGitHub();
+  bootstrap(w.gh);
+  const [p] = w.db.projects;
+  p.shortDescription = `${WAVES_DESCRIPTION} Edited.`;
+  p.readme = WAVES_README.replace("Sequential integration.", "Our integration.");
+  w.db.writes.length = 0;
+  const result = bootstrap(w.gh, { rename: true });
+  assert.deepEqual(w.db.writes, []);
+  assert.deepEqual(result.created, []);
+  assert.equal(p.shortDescription, `${WAVES_DESCRIPTION} Edited.`);
+  assert.match(p.readme, /Our integration\./);
+  assert.equal(w.db.projects.length, 1);
+  assert.equal(p.title, "ThreadWave");
+  assert.ok(publish(w.gh, mobileSpec(), { logPath: newLog() }).itemId, "publish finds ThreadWave");
 });

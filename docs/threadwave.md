@@ -21,7 +21,8 @@ A person approves: no name, stage, tick or checkbox authorizes a merge or a depl
 | the board, setup, moving an earlier board, phone QA | [`integration-qa-tracking.md`](integration-qa-tracking.md) |
 | the user-facing preview | [`upcoming-waves.md`](upcoming-waves.md) |
 
-The shared Project is **Threadbase — ThreadWaves**: "AI-orchestrated integration, cross-repository coordination, quality validation, and release readiness across the Threadbase ecosystem."
+The shared Project is **ThreadWave**: "Roadmap, features and backlog, plus AI-orchestrated integration, cross-repository coordination, quality validation, and release readiness across the Threadbase ecosystem."
+Next to the wave views it holds the Roadmap, Features, Backlog and Release views ([fields and views](integration-qa-tracking.md#fields-and-views)).
 It covers Mobile and Streamer; another repository is one entry in `REPO_INFO` in `qa-body.mjs`, plus its own repo skill and views.
 
 For example, say "Plan a Wave Run for all open PRs.", "What should I validate?" or "Which Streamer Wave is blocking Mobile?".
@@ -85,7 +86,7 @@ Later areas (`threadwave-scanner`, `-relay`, `-review`, `-release`) get a skill 
 
 What changes for an earlier board or record:
 
-- A board with the earlier title is used as it is, and `bootstrap --rename` moves it ([how](integration-qa-tracking.md#a-board-made-before-threadwave)). It also renames the earlier views, but does not recolor stages.
+- A board with an earlier title is used as it is, and `bootstrap --rename` moves it ([how](integration-qa-tracking.md#a-board-made-before-threadwave)). It also renames the earlier views, but does not recolor stages.
 - The first publish of an earlier record rewrites its headings and its tool-made title, adds the `threadwave` labels and keeps ticks, notes, history and the build key. A title or section edited by hand is not overwritten: a section raises a conflict.
 - Run directories, plans, logs and reports from earlier runs are not rewritten. A run resumes in its own directory.
 - Mobile and Streamer mirror the shared skills at a pinned commit, so their Codex and Cursor copies change when each pin moves.
@@ -102,7 +103,7 @@ What changes for an earlier board or record:
 - `publish` creates wave and dependency issues only. Finding and run issues are made by hand, and the tool does not add them to the board.
 - `bootstrap` does not recolor existing stage options. It changes an existing view only with `--rename`: the earlier name, and a filter an earlier bootstrap generated.
 - A wave has no `TW` id until its issue exists, and its title shows `[TW]` for the moment between creating the issue and numbering it.
-- The `label:"threadwave:preview"` and `label:threadwave,tb-qa` view filters have not been tried on a real board.
+- The `label:"threadwave:preview"` and `label:threadwave,tb-qa` view filters, and the planning views' `no:`, `-no:` and `feature-stage:` filters, have not been tried on a real board.
 - Whether Codex and Cursor honor the alias's `disable-model-invocation` setting has not been checked.
 - "ThreadWave" has not been checked for trademark or name availability.
 - The limits in [`integration-qa-tracking.md`](integration-qa-tracking.md#limitations) still apply.

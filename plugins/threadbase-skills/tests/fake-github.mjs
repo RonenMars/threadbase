@@ -71,14 +71,15 @@ export function fakeGitHub() {
     updateProject: (id, input) => Object.assign(project(id), input),
     linkRepo: (id, repo) => project(id).repositories.push(`RonenMars/${repo}`),
     createField: (id, f) => project(id).fields.push(field(f)),
-    updateFieldOptions(fieldId, options) {
+    updateFieldOptions(fieldId, options, dataType) {
       const f = db.projects.flatMap((p) => p.fields).find((x) => x.id === fieldId);
+      if (dataType !== f.dataType) throw new Error(`fake: ${f.name} is ${f.dataType}, the update sent ${dataType}`);
       f.options = options.map((o) => ({ id: o.id ?? `O-${o.name}`, ...o }));
     },
     createView(number, v) {
       const p = db.projects.find((x) => x.number === number);
-      const columnBy = (v.vertical_group_by ?? []).map((d) => p.fields.find((f) => f.databaseId === d).name);
-      p.views.push({ id: `V${next()}`, name: v.name, layout: v.layout, filter: v.filter ?? "", columnBy });
+      const names = (ids) => (ids ?? []).map((d) => p.fields.find((f) => f.databaseId === d).name);
+      p.views.push({ id: `V${next()}`, name: v.name, layout: v.layout, filter: v.filter ?? "", columnBy: names(v.vertical_group_by), visibleFields: names(v.visible_fields) });
     },
     updateView: (id, input) => Object.assign(db.projects.flatMap((p) => p.views).find((v) => v.id === id), input),
     addItem(projectId, contentId) {
@@ -92,7 +93,8 @@ export function fakeGitHub() {
     },
     setField(projectId, itemId, fieldId, value) {
       const f = project(projectId).fields.find((x) => x.id === fieldId);
-      db.items.find((i) => i.id === itemId).values[f.name] = value.singleSelectOptionId ? f.options.find((o) => o.id === value.singleSelectOptionId).name : value.text;
+      const name = (id) => f.options.find((o) => o.id === id).name;
+      db.items.find((i) => i.id === itemId).values[f.name] = value.multiSelectOptionIds?.map(name) ?? (value.singleSelectOptionId ? name(value.singleSelectOptionId) : value.text);
     },
     // An item with a `type` other than ISSUE stands for a pull request or draft card.
     listItems(projectId) {
@@ -108,6 +110,7 @@ export function fakeGitHub() {
         items.push({
           type, repo: issue.repo, number: issue.number, title: issue.title, url: issue.url, body: issue.body, author: issue.author, labels: [...issue.labels],
           stage: i.values["QA Stage"] ?? "", run: i.values["Integration Run"] ?? "", build: i.values.Build ?? "", scope: i.values["QA Scope"] ?? "",
+          repos: i.values.Repos ?? [], workType: i.values["Work Type"] ?? [], tags: i.values.Tags ?? [],
         });
       }
       return copy({ items, skipped });

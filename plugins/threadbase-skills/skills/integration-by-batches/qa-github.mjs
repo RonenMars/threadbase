@@ -78,7 +78,10 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
   });
 
   const FIELD_PARTS = `__typename ... on ProjectV2FieldCommon { id databaseId name dataType }
-    ... on ProjectV2SingleSelectField { options { id name color description } }`;
+    ... on ProjectV2SingleSelectField { options { id name color description } }
+    ... on ProjectV2MultiSelectField { multiSelectOptions { id name color description } }`;
+  // Both select types are read under `options`; the input key differs by type.
+  const optionsKey = (dataType) => (dataType === "MULTI_SELECT" ? "multiSelectOptions" : "singleSelectOptions");
 
   return {
     owner,
@@ -161,7 +164,7 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
       ).node;
       return {
         ...p,
-        fields: p.fields.nodes,
+        fields: p.fields.nodes.map(({ multiSelectOptions, ...f }) => (multiSelectOptions ? { ...f, options: multiSelectOptions } : f)),
         repositories: p.repositories.nodes.map((r) => r.nameWithOwner),
         views: p.views.nodes.map((v) => ({ id: v.id, name: v.name, layout: v.layout, filter: v.filter ?? "", columnBy: v.verticalGroupByFields.nodes.map((f) => f.name) })),
       };
@@ -175,13 +178,13 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
     },
     createField(projectId, { name, dataType, options }) {
       gql(`mutation($input:CreateProjectV2FieldInput!){ createProjectV2Field(input:$input){ projectV2Field{ ... on ProjectV2FieldCommon { id } } } }`, {
-        input: { projectId, name, dataType, ...(options ? { singleSelectOptions: options } : {}) },
+        input: { projectId, name, dataType, ...(options ? { [optionsKey(dataType)]: options } : {}) },
       });
     },
     /** `options` must include the existing ones with their ids, or items lose their values. */
-    updateFieldOptions(fieldId, options) {
+    updateFieldOptions(fieldId, options, dataType) {
       gql(`mutation($input:UpdateProjectV2FieldInput!){ updateProjectV2Field(input:$input){ projectV2Field{ ... on ProjectV2FieldCommon { id } } } }`, {
-        input: { fieldId, singleSelectOptions: options },
+        input: { fieldId, [optionsKey(dataType)]: options },
       });
     },
     updateView(viewId, input) {
@@ -212,7 +215,7 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
       gql(`mutation($input:UpdateProjectV2ItemFieldValueInput!){ updateProjectV2ItemFieldValue(input:$input){ projectV2Item{ id } } }`, { input: { projectId, itemId, fieldId, value } });
     },
     listItems(projectId) {
-      const text = (name) => `fieldValueByName(name:"${name}"){ ... on ProjectV2ItemFieldTextValue { text } ... on ProjectV2ItemFieldSingleSelectValue { name } }`;
+      const text = (name) => `fieldValueByName(name:"${name}"){ ... on ProjectV2ItemFieldTextValue { text } ... on ProjectV2ItemFieldSingleSelectValue { name } ... on ProjectV2ItemFieldMultiSelectValue { options { name } } }`;
       const items = [];
       const skipped = {};
       let after = null;
@@ -221,7 +224,8 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
         const page = gql(
           `query($id:ID!,$after:String){ node(id:$id){ ... on ProjectV2 { items(first:100,after:$after){ pageInfo{ hasNextPage endCursor }
             nodes{ type content{ ... on Issue { number title url state body author{ login } labels(first:100){ nodes{ name } } repository{ name } } }
-              stage: ${text("QA Stage")} run: ${text("Integration Run")} build: ${text("Build")} scope: ${text("QA Scope")} } } } } }`,
+              stage: ${text("QA Stage")} run: ${text("Integration Run")} build: ${text("Build")} scope: ${text("QA Scope")}
+              repos: ${text("Repos")} workType: ${text("Work Type")} tags: ${text("Tags")} } } } } }`,
           { id: projectId, after },
         ).node.items;
         for (const n of page.nodes) {
@@ -232,9 +236,11 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
           }
           const c = n.content;
           const v = (f) => f?.name ?? f?.text ?? "";
+          const names = (f) => f?.options?.map((o) => o.name) ?? [];
           items.push({
             type: n.type, repo: c.repository.name, number: c.number, title: c.title, url: c.url, body: c.body ?? "", author: c.author?.login,
             labels: c.labels.nodes.map((l) => l.name), stage: v(n.stage), run: v(n.run), build: v(n.build), scope: v(n.scope),
+            repos: names(n.repos), workType: names(n.workType), tags: names(n.tags),
           });
         }
         after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;

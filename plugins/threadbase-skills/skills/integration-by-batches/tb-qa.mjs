@@ -12,13 +12,16 @@ import {
 } from "./qa-body.mjs";
 import { createClient } from "./qa-github.mjs";
 
-export const PROJECT_TITLE = "Threadbase — ThreadWaves";
+export const PROJECT_TITLE = "ThreadWave";
 // A board with an old title is still the board: creating a second one would split the record.
-export const LEGACY_PROJECT_TITLES = ["Threadbase — Integration & QA"];
+export const LEGACY_PROJECT_TITLES = ["Threadbase — ThreadWaves", "Threadbase — Integration & QA"];
 const ACTIVE_QA = ["Ready for QA", "In QA", "Validated", "Landing"];
 const HOLD_STAGES = ["Needs Fix", "Blocked", "Cancelled"];
 // In STAGES order. Applies to new options only: bootstrap never recolors a board.
 const STAGE_COLORS = ["GRAY", "BLUE", "RED", "PURPLE", "YELLOW", "RED", "GREEN", "ORANGE", "PINK", "GREEN", "GRAY"];
+
+// Every active public repo the Repos field can name; REPOS (mobile, streamer) is only what tb-qa links and labels.
+const BOARD_REPOS = ["threadbase", "homebrew-threadbase", ...["agent-types", "ci-dashboard", "core", "electron", "intellij", "marketing", "menubar", "mobile", "multi-agent-orchestration", "relay", "scanner", "streamer", "ui", "vscode", "website"].map((r) => `threadbase-${r}`)];
 
 const option = (name, color) => ({ name, color, description: "" });
 export const FIELDS = [
@@ -26,6 +29,14 @@ export const FIELDS = [
   { name: "Integration Run", dataType: "TEXT" },
   { name: "Build", dataType: "TEXT" },
   { name: "QA Scope", dataType: "SINGLE_SELECT", options: SCOPES.map((s) => option(s, "GRAY")) },
+  ...[
+    ["Roadmap", "SINGLE_SELECT", ["Now", "Next", "Later"]],
+    ["Feature Stage", "SINGLE_SELECT", ["Idea", "Planned", "In Progress", "QA", "Pre-release", "Released", "Cancelled"]],
+    ["Priority", "SINGLE_SELECT", ["P0", "P1", "P2", "P3"]],
+    ["Repos", "MULTI_SELECT", BOARD_REPOS],
+    ["Work Type", "MULTI_SELECT", ["bug", "enhancement", "documentation", "tech-debt", "question"]],
+    ["Tags", "MULTI_SELECT", ["ux", "provider", "security", "performance", "observability", "native", "platform", "e2e", "ci", "needs-triage", "ready-for-human", "ready-for-agent"]],
+  ].map(([name, dataType, names]) => ({ name, dataType, options: names.map((n) => option(n, "GRAY")) })),
 ];
 
 const owned = (owner, repo) => `repo:${owner}/${repo}`;
@@ -43,7 +54,12 @@ export const views = (owner) => [
   { name: "Blocked Waves", legacy: "Blocked", layout: "table", filter: "qa-stage:Blocked" },
   { name: "Upcoming Waves", legacy: "Release Preview", layout: "table", filter: 'label:"threadwave:preview" -qa-stage:Released,Cancelled', legacyFilters: ["label:user-facing -qa-stage:Released,Cancelled"] },
   { name: "Wave History", legacy: "History", layout: "table", filter: "qa-stage:Merged,Released,Cancelled" },
+  { name: "Roadmap", layout: "board", filter: "-no:roadmap", columnBy: "Roadmap", fields: ["Title", "Repos", "Feature Stage", "Priority"] },
+  { name: "Features", layout: "board", filter: "-no:feature-stage", columnBy: "Feature Stage", fields: ["Title", "Repos", "Roadmap", "Priority"] },
+  { name: "Backlog", layout: "table", filter: "is:open no:roadmap -label:threadwave -label:tb-qa", fields: ["Title", "Repos", "Priority", "Work Type", "Tags"] },
+  { name: "Release", layout: "table", filter: "feature-stage:Pre-release,Released", fields: ["Title", "Repos", "Feature Stage", "Roadmap"] },
 ];
+// What a wave table shows; a view with its own `fields` shows those, and the wave board shows GitHub's default.
 const VIEW_FIELDS = ["Title", "Repository", "QA Stage", "QA Scope", "Integration Run", "Build"];
 
 // tb-qa is how records are found; the threadwave labels are for people and filters.
@@ -72,8 +88,33 @@ function waveLabels(spec) {
   ];
 }
 
-const DESCRIPTION = "AI-orchestrated integration, cross-repository coordination, quality validation, and release readiness across the Threadbase ecosystem.";
-const README = `## ThreadWaves
+const DESCRIPTION = "Roadmap, features and backlog, plus AI-orchestrated integration, cross-repository coordination, quality validation, and release readiness across the Threadbase ecosystem.";
+const README = `## ThreadWave
+
+Sequential integration. Coordinated validation.
+
+See what's next for Threadbase.
+Follow the roadmap and the features in flight, and the ThreadWaves that carry new features, improvements, and fixes through integration and validation before release.
+
+- **Roadmap:** planned work in Now, Next and Later.
+- **Features:** each feature by its Feature Stage, from Idea to Released.
+- **Backlog:** open issues not on the roadmap yet.
+- **Release:** features in Pre-release or Released.
+- **Coming in the next wave:** stages Queued, Building and Blocked.
+- **Currently being validated:** stages Ready for QA through Merged. Validated and merged changes are not released yet.
+- **Recently shipped:** stage Released only.
+
+Each wave card is an issue; its body holds the Wave Validation checklist and the Wave Build under test.
+The QA Stage field is a wave's status.
+No card, checkbox or stage authorizes a merge or a deployment.`;
+
+// The texts earlier bootstraps wrote, newest first. --rename replaces a text only while it is still exactly one of these.
+const EARLIER_DESCRIPTIONS = [
+  "AI-orchestrated integration, cross-repository coordination, quality validation, and release readiness across the Threadbase ecosystem.",
+  "Threadbase integration batches and manual QA",
+];
+const EARLIER_READMES = [
+  `## ThreadWaves
 
 Sequential integration. Coordinated validation.
 
@@ -86,14 +127,12 @@ Follow upcoming ThreadWaves as new features, improvements, and fixes progress th
 
 Each card is an issue; its body holds the Wave Validation checklist and the Wave Build under test.
 The QA Stage field is the status.
-No card, checkbox or stage authorizes a merge or a deployment.`;
-
-// The text older bootstraps wrote. --rename replaces it only while it is still exactly this.
-const OLD_DESCRIPTION = "Threadbase integration batches and manual QA";
-const OLD_README = `Integration batches and manual QA for Threadbase Mobile and Streamer.
+No card, checkbox or stage authorizes a merge or a deployment.`,
+  `Integration batches and manual QA for Threadbase Mobile and Streamer.
 Each card is an issue; its body holds the checklist and the build under test.
 QA Stage is the status. Ready for QA, Validated, Merged and Released mean different things, and nothing before Released is available to users.
-No card, checkbox or stage authorizes a merge.`;
+No card, checkbox or stage authorizes a merge.`,
+];
 
 // ---------- project ----------
 
@@ -118,27 +157,44 @@ function loadProject(gh) {
   return { ...project, field };
 }
 
-function setStageAndFields(gh, project, itemId, values) {
+export function setStageAndFields(gh, project, itemId, values) {
   for (const [name, value] of Object.entries(values)) {
     const field = project.field(name);
-    if (field.dataType === "SINGLE_SELECT") {
-      const opt = field.options.find((o) => o.name === value);
-      if (!opt) throw new QaError(`field "${name}" has no option "${value}"; run: tb-qa.mjs bootstrap`, 1);
-      gh.setField(project.id, itemId, field.id, { singleSelectOptionId: opt.id });
-    } else gh.setField(project.id, itemId, field.id, { text: value });
+    const optionId = (v) => {
+      const opt = field.options.find((o) => o.name === v);
+      if (!opt) throw new QaError(`field "${name}" has no option "${v}"; run: tb-qa.mjs bootstrap`, 1);
+      return opt.id;
+    };
+    if (field.dataType === "SINGLE_SELECT") gh.setField(project.id, itemId, field.id, { singleSelectOptionId: optionId(value) });
+    else if (field.dataType === "MULTI_SELECT") gh.setField(project.id, itemId, field.id, { multiSelectOptionIds: value.map(optionId) });
+    else gh.setField(project.id, itemId, field.id, { text: value });
   }
+}
+
+const RESERVED_FIELD_NAMES = ["repo", "type"];
+
+/** What stops bootstrap before its first write: a name GitHub refuses, or a field that exists with another type. */
+export function fieldProblems(wanted, live) {
+  return wanted.flatMap((want) => {
+    if (RESERVED_FIELD_NAMES.includes(want.name.toLowerCase())) return [`field "${want.name}" is a name GitHub reserves; choose another`];
+    const have = live.find((f) => f.name === want.name);
+    return have && have.dataType !== want.dataType ? [`field "${want.name}" exists as ${have.dataType}, expected ${want.dataType}; rename it in the UI`] : [];
+  });
 }
 
 export function bootstrap(gh, { dryRun = false, rename = false } = {}) {
   const report = { created: [], existing: [], manual: [], warnings: [] };
   let found = findProject(gh);
+  let project = found && gh.getProject(found.id);
+  const problems = fieldProblems(FIELDS, project?.fields ?? []);
+  if (problems.length) throw new QaError(`nothing was changed: ${problems.join("; ")}`, 5);
   if (!found) {
     report.created.push(`project "${PROJECT_TITLE}"`);
     if (dryRun) return { ...report, url: null, note: "dry run: the project does not exist yet, so nothing else was inspected" };
     found = gh.createProject(PROJECT_TITLE);
+    project = gh.getProject(found.id);
   } else report.existing.push("project");
 
-  let project = gh.getProject(found.id);
   const act = (what, fn) => {
     report.created.push(what);
     if (!dryRun) fn();
@@ -146,19 +202,21 @@ export function bootstrap(gh, { dryRun = false, rename = false } = {}) {
   if (!project.shortDescription && !project.readme) {
     act("description and readme", () => gh.updateProject(project.id, { shortDescription: DESCRIPTION, readme: README }));
   }
-  if (LEGACY_PROJECT_TITLES.includes(project.title)) {
-    if (!rename) {
-      report.warnings.push(`the project is still titled "${project.title}" and is used as is; bootstrap --rename changes its title, description and README on GitHub`);
-    } else {
-      const untouched = (now, old) => !now || hash(now) === hash(old);
-      act(`rename project "${project.title}" to "${PROJECT_TITLE}"`, () =>
-        gh.updateProject(project.id, {
-          title: PROJECT_TITLE,
-          ...(untouched(project.shortDescription, OLD_DESCRIPTION) ? { shortDescription: DESCRIPTION } : {}),
-          ...(untouched(project.readme, OLD_README) ? { readme: README } : {}),
-        }),
-      );
-    }
+  const earlier = (now, texts) => !!now && texts.some((old) => hash(now) === hash(old));
+  const oldTitle = LEGACY_PROJECT_TITLES.includes(project.title);
+  const oldTexts = {
+    ...(earlier(project.shortDescription, EARLIER_DESCRIPTIONS) ? { shortDescription: DESCRIPTION } : {}),
+    ...(earlier(project.readme, EARLIER_READMES) ? { readme: README } : {}),
+  };
+  const textNames = Object.keys(oldTexts).map((k) => (k === "readme" ? "README" : "description")).join(" and ");
+  if (!rename && oldTitle) {
+    report.warnings.push(`the project is still titled "${project.title}" and is used as is; bootstrap --rename changes its title, description and README on GitHub`);
+  } else if (!rename && textNames) {
+    report.warnings.push(`the project ${textNames} is an earlier text and is kept; bootstrap --rename replaces it on GitHub`);
+  } else if (rename && (oldTitle || textNames)) {
+    act(oldTitle ? `rename project "${project.title}" to "${PROJECT_TITLE}"` : `update the project ${textNames}`, () =>
+      gh.updateProject(project.id, { ...(oldTitle ? { title: PROJECT_TITLE } : {}), ...oldTexts }),
+    );
   }
   for (const repo of REPOS) {
     if (project.repositories.includes(`${gh.owner}/${repo}`)) report.existing.push(`link ${repo}`);
@@ -173,11 +231,10 @@ export function bootstrap(gh, { dryRun = false, rename = false } = {}) {
       act(`field ${want.name}`, () => gh.createField(project.id, want));
       continue;
     }
-    if (have.dataType !== want.dataType) throw new QaError(`field "${want.name}" exists as ${have.dataType}, expected ${want.dataType}; rename it in the UI`, 5);
     const missing = (want.options ?? []).filter((o) => !have.options.some((h) => h.name === o.name));
     if (missing.length) {
       const keep = have.options.map(({ id, name, color, description }) => ({ id, name, color, description: description ?? "" }));
-      act(`options ${missing.map((o) => o.name).join(", ")} on ${want.name}`, () => gh.updateFieldOptions(have.id, [...keep, ...missing]));
+      act(`options ${missing.map((o) => o.name).join(", ")} on ${want.name}`, () => gh.updateFieldOptions(have.id, [...keep, ...missing], have.dataType));
     } else report.existing.push(`field ${want.name}`);
   }
 
@@ -224,7 +281,8 @@ export function bootstrap(gh, { dryRun = false, rename = false } = {}) {
         name: want.name,
         layout: want.layout,
         ...(want.filter ? { filter: want.filter } : {}),
-        ...(want.columnBy ? { vertical_group_by: [dbId(want.columnBy)] } : { visible_fields: VIEW_FIELDS.map(dbId).filter(Boolean) }),
+        ...(want.columnBy ? { vertical_group_by: [dbId(want.columnBy)] } : {}),
+        ...(want.fields || !want.columnBy ? { visible_fields: (want.fields ?? VIEW_FIELDS).map(dbId).filter(Boolean) } : {}),
       });
     } catch (e) {
       report.created.pop();

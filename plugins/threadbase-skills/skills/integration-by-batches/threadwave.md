@@ -26,7 +26,7 @@ Standard terms stay standard: commit, pull request, workflow run, deployment, br
 | Wave Dependency | a prerequisite, often in the other repo | `dependsOn` |
 | Wave Checkpoint | a point where state is published or the user decides | the lifecycle table in [github-tracking.md](github-tracking.md) |
 | Wave History | earlier runs and earlier revisions' results | run directories, the issue's history block |
-| Wave Dashboard | the shared Project, `Threadbase — ThreadWaves` | `tb-qa.mjs bootstrap` |
+| Wave Dashboard | the shared Project, `ThreadWave` | `tb-qa.mjs bootstrap` |
 | Upcoming Waves | the user-facing preview | label `threadwave:preview` |
 
 A validation result belongs to one Wave Revision.
