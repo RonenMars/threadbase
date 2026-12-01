@@ -24,7 +24,7 @@ test("1 first bootstrap creates a private project, links, fields, labels and vie
   assert.deepEqual(p.repositories, [`RonenMars/${M}`, `RonenMars/${S}`]);
   assert.deepEqual(p.fields.map((f) => f.name).slice(2), ["QA Stage", "Integration Run", "Build", "QA Scope", "Roadmap", "Feature Stage", "Priority", "Repos", "Work Type", "Tags"]);
   assert.equal(p.fields.find((f) => f.name === "QA Stage").options.length, 11);
-  assert.deepEqual(p.views.map((v) => v.name), ["Wave Pipeline", "Active Waves", "Mobile Waves", "Streamer Waves", "Ready for Validation", "Blocked Waves", "Upcoming Waves", "Wave History"]);
+  assert.deepEqual(p.views.map((v) => v.name), ["Wave Pipeline", "Active Waves", "Mobile Waves", "Streamer Waves", "Ready for Validation", "Blocked Waves", "Upcoming Waves", "Wave History", "Roadmap", "Features", "Backlog", "Release"]);
   assert.deepEqual(p.views[0].columnBy, ["QA Stage"]);
   assert.ok(w.db.labels.has(`${S}:tb-qa`));
   assert.deepEqual(result.manual, []);
@@ -54,7 +54,7 @@ test("2b a refused view becomes a manual step; dry run writes nothing", () => {
   const w = fakeGitHub();
   w.db.fail.set("createView", new Error("HTTP 404"));
   const result = bootstrap(w.gh);
-  assert.equal(result.manual.length, 8);
+  assert.equal(result.manual.length, 12);
   assert.match(result.manual[0], /Column by > QA Stage/);
 });
 

@@ -54,7 +54,12 @@ export const views = (owner) => [
   { name: "Blocked Waves", legacy: "Blocked", layout: "table", filter: "qa-stage:Blocked" },
   { name: "Upcoming Waves", legacy: "Release Preview", layout: "table", filter: 'label:"threadwave:preview" -qa-stage:Released,Cancelled', legacyFilters: ["label:user-facing -qa-stage:Released,Cancelled"] },
   { name: "Wave History", legacy: "History", layout: "table", filter: "qa-stage:Merged,Released,Cancelled" },
+  { name: "Roadmap", layout: "board", filter: "-no:roadmap", columnBy: "Roadmap", fields: ["Title", "Repos", "Feature Stage", "Priority"] },
+  { name: "Features", layout: "board", filter: "-no:feature-stage", columnBy: "Feature Stage", fields: ["Title", "Repos", "Roadmap", "Priority"] },
+  { name: "Backlog", layout: "table", filter: "is:open no:roadmap -label:threadwave -label:tb-qa", fields: ["Title", "Repos", "Priority", "Work Type", "Tags"] },
+  { name: "Release", layout: "table", filter: "feature-stage:Pre-release,Released", fields: ["Title", "Repos", "Feature Stage", "Roadmap"] },
 ];
+// What a wave table shows; a view with its own `fields` shows those, and the wave board shows GitHub's default.
 const VIEW_FIELDS = ["Title", "Repository", "QA Stage", "QA Scope", "Integration Run", "Build"];
 
 // tb-qa is how records are found; the threadwave labels are for people and filters.
@@ -251,7 +256,8 @@ export function bootstrap(gh, { dryRun = false, rename = false } = {}) {
         name: want.name,
         layout: want.layout,
         ...(want.filter ? { filter: want.filter } : {}),
-        ...(want.columnBy ? { vertical_group_by: [dbId(want.columnBy)] } : { visible_fields: VIEW_FIELDS.map(dbId).filter(Boolean) }),
+        ...(want.columnBy ? { vertical_group_by: [dbId(want.columnBy)] } : {}),
+        ...(want.fields || !want.columnBy ? { visible_fields: (want.fields ?? VIEW_FIELDS).map(dbId).filter(Boolean) } : {}),
       });
     } catch (e) {
       report.created.pop();

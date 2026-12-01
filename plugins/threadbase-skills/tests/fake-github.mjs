@@ -78,8 +78,8 @@ export function fakeGitHub() {
     },
     createView(number, v) {
       const p = db.projects.find((x) => x.number === number);
-      const columnBy = (v.vertical_group_by ?? []).map((d) => p.fields.find((f) => f.databaseId === d).name);
-      p.views.push({ id: `V${next()}`, name: v.name, layout: v.layout, filter: v.filter ?? "", columnBy });
+      const names = (ids) => (ids ?? []).map((d) => p.fields.find((f) => f.databaseId === d).name);
+      p.views.push({ id: `V${next()}`, name: v.name, layout: v.layout, filter: v.filter ?? "", columnBy: names(v.vertical_group_by), visibleFields: names(v.visible_fields) });
     },
     updateView: (id, input) => Object.assign(db.projects.flatMap((p) => p.views).find((v) => v.id === id), input),
     addItem(projectId, contentId) {

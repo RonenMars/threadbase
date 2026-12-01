@@ -664,3 +664,26 @@ test("bootstrap adds the six roadmap and feature fields with their exact options
   bootstrap(w.gh);
   assert.deepEqual(w.db.writes, []);
 });
+
+test("bootstrap adds the Roadmap, Features, Backlog and Release views; wave views keep their fields; a rerun creates nothing", () => {
+  const w = fakeGitHub();
+  bootstrap(w.gh);
+  const views = w.db.projects[0].views;
+  const shape = (v) => [v.name, v.layout, v.filter, v.columnBy, v.visibleFields];
+  assert.deepEqual(views.slice(8).map(shape), [
+    ["Roadmap", "board", "-no:roadmap", ["Roadmap"], ["Title", "Repos", "Feature Stage", "Priority"]],
+    ["Features", "board", "-no:feature-stage", ["Feature Stage"], ["Title", "Repos", "Roadmap", "Priority"]],
+    ["Backlog", "table", "is:open no:roadmap -label:threadwave -label:tb-qa", [], ["Title", "Repos", "Priority", "Work Type", "Tags"]],
+    ["Release", "table", "feature-stage:Pre-release,Released", [], ["Title", "Repos", "Feature Stage", "Roadmap"]],
+  ]);
+  assert.deepEqual(views.slice(0, 8).map((v) => v.visibleFields), [[], ...Array(7).fill(["Title", "Repository", "QA Stage", "QA Scope", "Integration Run", "Build"])]);
+
+  w.db.writes.length = 0;
+  assert.deepEqual(bootstrap(w.gh).created, []);
+  assert.deepEqual(w.db.writes, []);
+
+  views.find((v) => v.name === "Backlog").filter = "is:open label:bug";
+  const result = bootstrap(w.gh, { rename: true });
+  assert.match(result.warnings.join(), /view "Backlog" has a different filter than the default `is:open no:roadmap -label:threadwave -label:tb-qa`; left as is/);
+  assert.equal(views.find((v) => v.name === "Backlog").filter, "is:open label:bug");
+});

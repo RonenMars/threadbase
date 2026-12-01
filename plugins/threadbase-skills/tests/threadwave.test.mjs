@@ -38,6 +38,7 @@ const OLD_FILTERS = {
 };
 const WAVES = "label:threadwave,tb-qa";
 const NEW_VIEWS = ["Wave Pipeline", "Active Waves", "Mobile Waves", "Streamer Waves", "Ready for Validation", "Blocked Waves", "Upcoming Waves", "Wave History"];
+const PLANNING_VIEWS = ["Roadmap", "Features", "Backlog", "Release"];
 
 /** A board exactly as the pre-ThreadWave bootstrap left it. */
 function oldBoard() {
@@ -63,14 +64,14 @@ function liveBoard() {
 }
 const filterOf = (p, name) => p.views.find((v) => v.name === name).filter;
 
-test("a new board carries the ThreadWave identity and the eight views", () => {
+test("a new board carries the ThreadWave identity, the eight wave views and the planning views", () => {
   const w = fakeGitHub();
   bootstrap(w.gh);
   const [p] = w.db.projects;
   assert.equal(p.title, "Threadbase — ThreadWaves");
   assert.equal(p.shortDescription, "AI-orchestrated integration, cross-repository coordination, quality validation, and release readiness across the Threadbase ecosystem.");
   assert.match(p.readme, /See what's next for Threadbase/);
-  assert.deepEqual(p.views.map((v) => v.name), NEW_VIEWS);
+  assert.deepEqual(p.views.map((v) => v.name), [...NEW_VIEWS, ...PLANNING_VIEWS]);
   const filter = (name) => views("o").find((v) => v.name === name).filter;
   assert.equal(filter("Upcoming Waves"), 'label:"threadwave:preview" -qa-stage:Released,Cancelled');
   assert.equal(filter("Active Waves"), "label:threadwave,tb-qa -qa-stage:Queued,Merged,Released,Cancelled");
@@ -105,8 +106,8 @@ test("a board with the old title is used, never duplicated or renamed without --
 test("old view names count as present: only Active Waves is new, and nothing is renamed without --rename", () => {
   const { w, p } = oldBoard();
   const result = bootstrap(w.gh);
-  assert.deepEqual(p.views.map((v) => v.name), [...Object.values(OLD_VIEWS), "Active Waves"]);
-  assert.deepEqual(result.created.filter((c) => c.startsWith("view ")), ["view Active Waves"]);
+  assert.deepEqual(p.views.map((v) => v.name), [...Object.values(OLD_VIEWS), "Active Waves", ...PLANNING_VIEWS]);
+  assert.deepEqual(result.created.filter((c) => c.startsWith("view ")), ["Active Waves", ...PLANNING_VIEWS].map((v) => `view ${v}`));
   for (const [now, old] of Object.entries(OLD_VIEWS)) assert.match(result.manual.join("\n"), new RegExp(`View "${old}": bootstrap --rename renames it to "${now}"`));
   assert.equal(p.views.find((v) => v.name === "Release Preview").filter, OLD_PREVIEW);
   assert.doesNotMatch(result.manual.join("\n"), /cannot/);
@@ -121,7 +122,7 @@ test("--rename renames the earlier views and moves the old preview filter, and a
   assert.ok(dry.created.includes('filter of view "Upcoming Waves"'));
 
   const result = bootstrap(w.gh, { rename: true });
-  assert.deepEqual(p.views.map((v) => v.name), [...Object.keys(OLD_VIEWS), "Active Waves"]);
+  assert.deepEqual(p.views.map((v) => v.name), [...Object.keys(OLD_VIEWS), "Active Waves", ...PLANNING_VIEWS]);
   assert.deepEqual(p.views.slice(0, ids.length).map((v) => v.id), ids, "renamed in place, not recreated");
   for (const want of views("RonenMars")) assert.equal(p.views.find((v) => v.name === want.name).filter, want.filter, want.name);
   assert.doesNotMatch([...result.manual, ...result.warnings].join("\n"), /rename|different filter/);
