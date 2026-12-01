@@ -635,9 +635,18 @@ export function pull(gh, spec, { logPath, project: useProject = true } = {}) {
   };
 }
 
+// The board also holds backlog cards; a wave record is labelled tb-qa or threadwave*, or is an owner's issue with the marker.
+const isWaveRecord = (gh, i) =>
+  i.labels.some((l) => l === "tb-qa" || l.startsWith("threadwave")) || (i.author === gh.owner && Boolean(parseMarker(i.body)));
+
 export function report(gh, { run, project: useProject = true } = {}) {
   let items;
-  if (useProject) items = gh.listItems(loadProject(gh).id).items;
+  if (useProject) {
+    items = gh
+      .listItems(loadProject(gh).id)
+      .items.filter((i) => isWaveRecord(gh, i))
+      .map(({ repo, number, title, url, stage, run: r, build, scope }) => ({ repo, number, title, url, stage, run: r, build, scope }));
+  }
   else {
     items = REPOS.flatMap((repo) =>
       gh.listQaIssues(repo).map((i) => {

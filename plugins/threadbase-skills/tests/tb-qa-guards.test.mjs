@@ -514,3 +514,31 @@ test("the fake's listItems has the client's shape and skips PRs and drafts", () 
   assert.deepEqual(Object.keys(items[0]).sort(), Object.keys(ISSUE_SHAPE).sort());
   assert.ok(items[0].labels.includes("tb-qa") && items[0].body.includes("tb-qa:repo=") && items[0].author === "RonenMars");
 });
+
+// The live board holds backlog cards (#1646-#1648) and wave records labelled only tb-qa.
+test("report counts only wave records, keeps stageless ones, and prints the same fields as before", () => {
+  const w = world();
+  const projectId = w.db.projects[0].id;
+  const marker = `<!-- tb-qa:repo=${M};run=r;batch=B9 -->`;
+  const card = (labels, { body = "", author = "RonenMars", stage } = {}) => {
+    const issue = w.gh.createIssue(M, { title: "x", body, labels });
+    w.issue(M, issue.number).author = author;
+    w.gh.addItem(projectId, issue.nodeId);
+    if (stage) w.db.items.at(-1).values["QA Stage"] = stage;
+    return issue.number;
+  };
+  card([], { stage: "Queued" }); // a backlog card with a stage, like #1646
+  card(["bug"]);
+  card([], { body: marker, author: "someone-else" });
+  w.db.items.push({ id: "PVTI_pr", projectId, type: "PULL_REQUEST", values: { "QA Stage": "Merged" } });
+  const onlyTbQa = card(["tb-qa"], { stage: "In QA" });
+  const stageless = card(["threadwave"]);
+  const repoLabel = card(["threadwave:mobile"], { stage: "Queued" });
+  const byMarker = card([], { body: marker });
+
+  const r = report(w.gh);
+  const numbers = Object.fromEntries(Object.entries(r.byStage).map(([stage, list]) => [stage, list.map((i) => i.number)]));
+  assert.deepEqual(numbers, { "In QA": [onlyTbQa], "(no stage)": [stageless, byMarker], Queued: [repoLabel] });
+  assert.equal(r.total, 4);
+  assert.deepEqual(Object.keys(r.byStage["In QA"][0]).sort(), ["build", "number", "repo", "run", "scope", "stage", "title", "url"]);
+});
