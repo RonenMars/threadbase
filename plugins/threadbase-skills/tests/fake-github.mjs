@@ -101,18 +101,29 @@ export function fakeGitHub() {
       }),
   };
 
-  // Every call is recorded; db.fail.set(name, error) makes one call fail.
-  const gh = {};
+  // Every call outside the read list is recorded as a write; db.fail.set(name, error) makes one call fail.
+  const isRead = (name) => /^(get|list|find)/.test(name) || ["hasLabel", "contains"].includes(name);
+  const target = {};
   for (const [name, fn] of Object.entries(api)) {
-    gh[name] =
+    target[name] =
       typeof fn !== "function"
         ? fn
         : (...args) => {
             if (db.fail.has(name)) throw db.fail.get(name);
-            if (/^(create|update|add|link|ensure|set)/.test(name)) db.writes.push(name);
+            if (!isRead(name)) db.writes.push(name);
             return fn(...args);
           };
   }
+  // A method the fake lacks still counts as a write, so code that catches the error cannot hide it.
+  const gh = new Proxy(target, {
+    get: (t, name) =>
+      name in t || typeof name !== "string" || name === "then"
+        ? t[name]
+        : () => {
+            db.writes.push(name);
+            throw new Error(`fake GitHub has no ${name}`);
+          },
+  });
 
   // helpers for tests
   const helpers = {

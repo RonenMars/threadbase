@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bootstrap } from "../skills/integration-by-batches/tb-qa.mjs";
+import { createClient } from "../skills/integration-by-batches/qa-github.mjs";
+import { PROJECT_TITLE, bootstrap } from "../skills/integration-by-batches/tb-qa.mjs";
 import { fakeGitHub } from "./fake-github.mjs";
 
 export const M = "threadbase-mobile";
@@ -60,3 +61,25 @@ export const fails = (fn, code, pattern) =>
     if (pattern) assert.match(e.message, pattern);
     return true;
   });
+
+/** Runs `run(gh)` on the real client with a recording exec: nothing is sent. Returns every call, REST as {method, path}, GraphQL as {query}. */
+export function recordCalls(reply, run) {
+  const calls = [];
+  const gh = createClient({
+    exec: (args, input) => {
+      const call = args[1] === "graphql" ? { query: JSON.parse(input).query } : { method: args[2], path: args[5] };
+      calls.push(call);
+      return JSON.stringify(reply(call));
+    },
+  });
+  run(gh);
+  return calls;
+}
+export const writesIn = (calls) => calls.filter((c) => (c.method ? c.method !== "GET" : /^\s*mutation\b/.test(c.query)));
+
+/** GraphQL replies for one open board holding `items` (raw ProjectV2Item nodes). */
+export const boardReply = (items) => ({ query }) => {
+  if (/projectsV2\(/.test(query)) return { data: { user: { projectsV2: { nodes: [{ id: "P1", title: PROJECT_TITLE, closed: false }], pageInfo: { hasNextPage: false } } } } };
+  if (/items\(first/.test(query)) return { data: { node: { items: { pageInfo: { hasNextPage: false }, nodes: items } } } };
+  return { data: { node: { id: "P1", number: 2, title: PROJECT_TITLE, fields: { nodes: [] }, repositories: { nodes: [] }, views: { nodes: [] } } } };
+};

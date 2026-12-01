@@ -8,7 +8,7 @@ import { createClient } from "../skills/integration-by-batches/qa-github.mjs";
 import { PROJECT_TITLE, bootstrap, dependencies, publish, pull, report, stageProblems } from "../skills/integration-by-batches/tb-qa.mjs";
 import { fakeGitHub } from "./fake-github.mjs";
 import {
-  M, S, approve, dep, fails, mobileBuild, mobileSpec, newLog, read, sha, streamerBuild, streamerSpec, world,
+  M, S, approve, boardReply, dep, fails, mobileBuild, mobileSpec, newLog, read, recordCalls, sha, streamerBuild, streamerSpec, world, writesIn,
 } from "./fixtures.mjs";
 
 test("spec validation rejects each malformed field", () => {
@@ -463,4 +463,27 @@ test("a view is created under the owner's login", () => {
   assert.ok(calls[0].args.includes("users/RonenMars/projectsV2/2/views"), calls[0].args.join(" "));
   assert.ok(calls[0].args.includes("POST"));
   assert.deepEqual(JSON.parse(calls[0].input), { name: "Blocked", layout: "table" });
+});
+
+// A write method the fake does not list as a read must show up in db.writes, even one it cannot model.
+test("the fake counts every method outside its read list as a write", () => {
+  const w = fakeGitHub();
+  w.gh.findProjects("x");
+  w.gh.listQaIssues(M);
+  w.gh.hasLabel(M, "x");
+  w.gh.contains(M, "a", "b");
+  w.gh.getRelease(M, "v1");
+  assert.deepEqual(w.db.writes, []);
+  assert.throws(() => w.gh.closeIssue(M, 1), /fake GitHub has no closeIssue/);
+  assert.deepEqual(w.db.writes, ["closeIssue"]);
+});
+
+test("report sends only GET requests and GraphQL queries", () => {
+  const item = { type: "ISSUE", content: { number: 1, title: "t", url: "u", state: "OPEN", body: "", author: { login: "RonenMars" }, labels: { nodes: [{ name: "tb-qa" }] }, repository: { name: M } } };
+  const calls = recordCalls(boardReply([item]), (gh) => report(gh));
+  assert.equal(calls.length, 4, "two title lookups, the project, the items");
+  assert.deepEqual(writesIn(calls), []);
+  // The check itself sees both kinds of write.
+  assert.deepEqual(writesIn(recordCalls(() => ({}), (gh) => gh.addLabels(M, 1, ["x"]))), [{ method: "POST", path: `repos/RonenMars/${M}/issues/1/labels` }]);
+  assert.equal(writesIn(recordCalls(() => ({ data: {} }), (gh) => gh.updateProject("P1", {}))).length, 1);
 });
