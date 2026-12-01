@@ -753,6 +753,21 @@ const holdRules = (gh, i) => [
   ...(i.author !== gh.owner ? ["author is not the owner"] : []),
 ];
 
+/** The fields sync sets on a card it adds: the issue's repository, and its labels where an option has the same name. */
+function cardFields(project, i, unmapped) {
+  const [priorities, workTypes, tags] = ["Priority", "Work Type", "Tags"].map((name) => project.field(name).options.map((o) => o.name));
+  const fields = { Repos: [i.repo] };
+  const priority = priorities.find((p) => i.labels.includes(p));
+  if (priority) fields.Priority = priority;
+  const workType = i.labels.filter((l) => workTypes.includes(l));
+  if (workType.length) fields["Work Type"] = workType;
+  const tag = i.labels.filter((l) => tags.includes(l));
+  if (tag.length) fields.Tags = tag;
+  // The label stays on the issue; it is only listed.
+  for (const l of i.labels) if (![...priorities, ...workTypes, ...tags].includes(l)) (unmapped[l] ??= []).push(ref(i));
+  return fields;
+}
+
 /** Adds open Threadbase issues to the board as cards. A dry run unless `apply`. */
 export function sync(gh, { exclude = [], approve = [] } = {}) {
   const warnings = [];
@@ -783,9 +798,15 @@ export function sync(gh, { exclude = [], approve = [] } = {}) {
       }
     }
   }
+  const unmapped = {};
+  for (const i of add) i.fields = cardFields(project, i, unmapped);
   for (const a of approve) if (!add.some((i) => i.rules.length && ref(i) === a)) warnings.push(`--approve ${a} ignored: it is not a held issue`);
   // An approved issue's title is still held content: it is never printed.
-  return { dryRun: true, project: project.title, counts, add: add.map((i) => (i.rules.length ? { issue: ref(i), approved: true } : { issue: ref(i), title: i.title })), held, warnings };
+  return {
+    dryRun: true, project: project.title, counts,
+    add: add.map((i) => ({ issue: ref(i), ...(i.rules.length ? { approved: true } : { title: i.title }), fields: i.fields })),
+    held, unmapped, noPriority: add.filter((i) => !i.fields.Priority).map(ref), warnings,
+  };
 }
 
 // ---------- CLI ----------

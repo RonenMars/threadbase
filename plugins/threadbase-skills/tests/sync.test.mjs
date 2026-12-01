@@ -163,8 +163,45 @@ test("--approve adds a held issue without printing its title; on anything else i
   const w = heldWorld();
   issue(w, M, 25, { labels: ["tb-qa"] });
   const r = run(w, "--approve", `${M}#21`, "--approve", `${S}#23`, "--approve", `${S}#24`, "--approve", `${M}#25`);
-  assert.deepEqual(r.add, [{ issue: `${M}#21`, approved: true }, { issue: `${S}#23`, approved: true }, { issue: `${S}#24`, title: "plain" }]);
+  assert.deepEqual(r.add.map(({ fields, ...a }) => a), [{ issue: `${M}#21`, approved: true }, { issue: `${S}#23`, approved: true }, { issue: `${S}#24`, title: "plain" }]);
   assert.deepEqual(refs(r.held), [`${M}#22`]);
   assert.deepEqual(r.warnings, [`--approve ${S}#24 ignored: it is not a held issue`, `--approve ${M}#25 ignored: it is not a held issue`]);
   assert.deepEqual(leaks(r), []);
+});
+
+// ---------- 4 labels to fields ----------
+
+test("each P label sets Priority and every other label sets the option of the same name in Work Type or Tags", () => {
+  const options = (name) => FIELDS.find((f) => f.name === name).options.map((o) => o.name);
+  const rows = [
+    ...options("Priority").map((l) => [l, { Priority: l }]),
+    ...options("Work Type").map((l) => [l, { "Work Type": [l] }]),
+    ...options("Tags").map((l) => [l, { Tags: [l] }]),
+  ];
+  assert.equal(rows.length, 4 + 5 + 12);
+  const w = world();
+  rows.forEach(([label], k) => issue(w, M, k + 1, { labels: [label, ...(label.startsWith("P") ? [] : ["P3"])] }));
+  // security also holds the issue; approving it shows the mapping.
+  const sec = rows.findIndex(([l]) => l === "security") + 1;
+  const r = run(w, "--approve", `${M}#${sec}`);
+  assert.deepEqual(r.held, []);
+  rows.forEach(([label, want], k) => {
+    const priority = label.startsWith("P") ? {} : { Priority: "P3" };
+    assert.deepEqual(r.add[k].fields, { Repos: [M], ...priority, ...want }, label);
+  });
+  assert.deepEqual(r.unmapped, {});
+  assert.deepEqual(r.noPriority, []);
+});
+
+test("no P label leaves Priority empty and is listed; a label with no option is listed, not dropped silently", () => {
+  const w = world();
+  issue(w, S, 1, { labels: ["bug", "ux", "wontfix"] });
+  issue(w, S, 2, { labels: ["P1", "enhancement", "wontfix", "later"] });
+  const r = run(w);
+  assert.deepEqual(r.add.map((a) => a.fields), [
+    { Repos: [S], "Work Type": ["bug"], Tags: ["ux"] },
+    { Repos: [S], Priority: "P1", "Work Type": ["enhancement"] },
+  ]);
+  assert.deepEqual(r.noPriority, [`${S}#1`]);
+  assert.deepEqual(r.unmapped, { wontfix: [`${S}#1`, `${S}#2`], later: [`${S}#2`] });
 });
