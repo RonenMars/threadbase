@@ -132,16 +132,30 @@ export function setStageAndFields(gh, project, itemId, values) {
   }
 }
 
+const RESERVED_FIELD_NAMES = ["repo", "type"];
+
+/** What stops bootstrap before its first write: a name GitHub refuses, or a field that exists with another type. */
+export function fieldProblems(wanted, live) {
+  return wanted.flatMap((want) => {
+    if (RESERVED_FIELD_NAMES.includes(want.name.toLowerCase())) return [`field "${want.name}" is a name GitHub reserves; choose another`];
+    const have = live.find((f) => f.name === want.name);
+    return have && have.dataType !== want.dataType ? [`field "${want.name}" exists as ${have.dataType}, expected ${want.dataType}; rename it in the UI`] : [];
+  });
+}
+
 export function bootstrap(gh, { dryRun = false, rename = false } = {}) {
   const report = { created: [], existing: [], manual: [], warnings: [] };
   let found = findProject(gh);
+  let project = found && gh.getProject(found.id);
+  const problems = fieldProblems(FIELDS, project?.fields ?? []);
+  if (problems.length) throw new QaError(`nothing was changed: ${problems.join("; ")}`, 5);
   if (!found) {
     report.created.push(`project "${PROJECT_TITLE}"`);
     if (dryRun) return { ...report, url: null, note: "dry run: the project does not exist yet, so nothing else was inspected" };
     found = gh.createProject(PROJECT_TITLE);
+    project = gh.getProject(found.id);
   } else report.existing.push("project");
 
-  let project = gh.getProject(found.id);
   const act = (what, fn) => {
     report.created.push(what);
     if (!dryRun) fn();
@@ -176,7 +190,6 @@ export function bootstrap(gh, { dryRun = false, rename = false } = {}) {
       act(`field ${want.name}`, () => gh.createField(project.id, want));
       continue;
     }
-    if (have.dataType !== want.dataType) throw new QaError(`field "${want.name}" exists as ${have.dataType}, expected ${want.dataType}; rename it in the UI`, 5);
     const missing = (want.options ?? []).filter((o) => !have.options.some((h) => h.name === o.name));
     if (missing.length) {
       const keep = have.options.map(({ id, name, color, description }) => ({ id, name, color, description: description ?? "" }));

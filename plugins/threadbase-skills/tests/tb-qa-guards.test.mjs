@@ -5,7 +5,7 @@ import {
   buildIdentity, canCarry, findSensitive, getSection, hash, ownPrs, parseState, validateSpec, verifyBuild, withState,
 } from "../skills/integration-by-batches/qa-body.mjs";
 import { createClient } from "../skills/integration-by-batches/qa-github.mjs";
-import { PROJECT_TITLE, bootstrap, dependencies, publish, pull, report, setStageAndFields, stageProblems } from "../skills/integration-by-batches/tb-qa.mjs";
+import { PROJECT_TITLE, bootstrap, dependencies, fieldProblems, publish, pull, report, setStageAndFields, stageProblems } from "../skills/integration-by-batches/tb-qa.mjs";
 import { fakeGitHub } from "./fake-github.mjs";
 import {
   M, S, approve, boardReply, dep, fails, mobileBuild, mobileSpec, newLog, read, recordCalls, sha, streamerBuild, streamerSpec, world, writesIn,
@@ -612,4 +612,24 @@ test("the fake stores multi-select options and values the way the client reads t
   w.gh.setField(p.id, itemId, tags.id, { multiSelectOptionIds: tags.options.map((o) => o.id) });
   const [listed] = w.gh.listItems(p.id).items;
   assert.deepEqual([listed.tags, listed.repos, listed.workType], [["ux", "ci"], [], []]);
+});
+
+test("bootstrap checks every field before its first write: one bad field among several stops with nothing sent", () => {
+  const field = ([name, dataType], i) => ({ __typename: "x", id: `F${i}`, databaseId: i, name, dataType, ...(dataType === "SINGLE_SELECT" ? { options: [] } : {}) });
+  const live = [["QA Stage", "SINGLE_SELECT"], ["Integration Run", "TEXT"], ["Build", "NUMBER"], ["QA Scope", "SINGLE_SELECT"]].map(field);
+  const reply = (call) => {
+    const r = boardReply([])(call);
+    if (r.data.node) r.data.node.fields.nodes = live;
+    return r;
+  };
+  const calls = recordCalls(reply, (gh) => fails(() => bootstrap(gh), 5, /field "Build" exists as NUMBER, expected TEXT/));
+  assert.equal(calls.length, 3, "two title lookups and the project, then the stop");
+  assert.deepEqual(writesIn(calls), []);
+
+  assert.deepEqual(fieldProblems([{ name: "Type", dataType: "TEXT" }, { name: "repo", dataType: "TEXT" }, { name: "Repos", dataType: "MULTI_SELECT" }], []), [
+    'field "Type" is a name GitHub reserves; choose another',
+    'field "repo" is a name GitHub reserves; choose another',
+  ]);
+  assert.deepEqual(fieldProblems([{ name: "Build", dataType: "TEXT" }], live), ['field "Build" exists as NUMBER, expected TEXT; rename it in the UI']);
+  assert.deepEqual(fieldProblems([{ name: "Build", dataType: "TEXT" }], [field(["Build", "TEXT"], 1)]), []);
 });
