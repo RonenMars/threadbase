@@ -494,7 +494,7 @@ const ISSUE_ITEM = {
   content: { number: 7, title: "t", url: "u", state: "OPEN", body: "b", author: { login: "RonenMars" }, labels: { nodes: [{ name: "tb-qa" }, { name: "P1" }] }, repository: { name: M } },
   stage: { name: "Queued" }, run: { text: "r1" }, build: null, scope: null,
 };
-const ISSUE_SHAPE = { id: "PVTI_7", type: "ISSUE", repo: M, number: 7, title: "t", url: "u", body: "b", author: "RonenMars", labels: ["tb-qa", "P1"], stage: "Queued", run: "r1", build: "", scope: "", repos: [], workType: [], tags: [] };
+const ISSUE_SHAPE = { id: "PVTI_7", type: "ISSUE", repo: M, number: 7, title: "t", url: "u", body: "b", author: "RonenMars", labels: ["tb-qa", "P1"], stage: "Queued", run: "r1", build: "", scope: "", priority: "", repos: [], workType: [], tags: [] };
 
 // A PR and a draft come back with empty content under the Issue fragment; a card you cannot see has none.
 test("listItems returns issues with labels, body and author, and counts what it skips", () => {

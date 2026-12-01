@@ -120,7 +120,7 @@ export function fakeGitHub() {
         items.push({
           id: i.id, type, repo: issue.repo, number: issue.number, title: issue.title, url: issue.url, body: issue.body, author: issue.author, labels: [...issue.labels],
           stage: i.values["QA Stage"] ?? "", run: i.values["Integration Run"] ?? "", build: i.values.Build ?? "", scope: i.values["QA Scope"] ?? "",
-          repos: i.values.Repos ?? [], workType: i.values["Work Type"] ?? [], tags: i.values.Tags ?? [],
+          priority: i.values.Priority ?? "", repos: i.values.Repos ?? [], workType: i.values["Work Type"] ?? [], tags: i.values.Tags ?? [],
         });
       }
       return copy({ items, skipped });

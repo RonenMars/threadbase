@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { REPOS } from "../skills/integration-by-batches/qa-body.mjs";
-import { FIELDS, PROJECT_TITLE, main } from "../skills/integration-by-batches/tb-qa.mjs";
-import { M, S, fails, recordCalls, world, writesIn } from "./fixtures.mjs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { FIELDS, PROJECT_TITLE, main, sync } from "../skills/integration-by-batches/tb-qa.mjs";
+import { M, S, fails, newLog, read, recordCalls, world, writesIn } from "./fixtures.mjs";
 
 // ---------- raw GitHub replies for the real client ----------
 
@@ -60,7 +62,7 @@ function issue(w, repo, number, extra = {}) {
 const card = (w, i) => w.db.items.push({ id: `PVTI_${i.repo}_${i.number}`, projectId: w.db.projects[0].id, contentId: i.nodeId, values: {} });
 const run = (w, ...args) => {
   w.db.writes.length = 0;
-  return main(["sync", ...args], w.gh);
+  return main(["sync", "--journal", journalPath(), ...args], w.gh);
 };
 const refs = (list) => list.map((a) => a.issue);
 
@@ -204,4 +206,112 @@ test("no P label leaves Priority empty and is listed; a label with no option is 
   ]);
   assert.deepEqual(r.noPriority, [`${S}#1`]);
   assert.deepEqual(r.unmapped, { wontfix: [`${S}#1`, `${S}#2`], later: [`${S}#2`] });
+});
+
+// ---------- 5 --apply ----------
+
+const NOW = "2026-12-02T10:00:00.000Z";
+const LATER = "2026-12-02T10:05:00.000Z";
+/** A journal path that does not exist yet, outside any repository. */
+const journalPath = () => newLog().replace(/log\.md$/, "state/sync-journal.log");
+function apply(w, journal, { gh = w.gh, now = NOW, ...opts } = {}) {
+  w.db.writes.length = 0;
+  const sleeps = [];
+  const r = sync(gh, { apply: true, journal, now, sleep: (ms) => sleeps.push(ms), ...opts });
+  return { r, sleeps, writes: [...w.db.writes] };
+}
+const cardOf = (w, i) => w.db.items.find((c) => c.contentId === i.nodeId);
+/** w.gh, except the nth setField fails with `error`. */
+function failingSetField(w, n, error) {
+  let calls = 0;
+  return new Proxy(w.gh, { get: (t, name) => (name === "setField" ? (...a) => (++calls === n ? (() => { throw error; })() : t.setField(...a)) : t[name]) });
+}
+const RATE = new Error("setField: GitHub refused the request. API rate limit exceeded for user. retry-after: 30");
+
+test("--apply adds each card and sets only Repos, Priority, Work Type and Tags, pacing every write after the first", () => {
+  const w = world();
+  const i = issue(w, M, 1, { labels: ["P1", "bug", "ux", "wontfix"] });
+  const journal = journalPath();
+  const { r, sleeps, writes } = apply(w, journal);
+  assert.equal(r.dryRun, false);
+  assert.deepEqual(writes, ["addItem", "setField", "setField", "setField", "setField"]);
+  assert.deepEqual(sleeps, [1000, 1000, 1000, 1000]);
+  const c = cardOf(w, i);
+  assert.deepEqual(c.values, { Repos: [M], Priority: "P1", "Work Type": ["bug"], Tags: ["ux"] });
+  assert.deepEqual(i.labels, ["P1", "bug", "ux", "wontfix"]);
+  assert.equal(read(journal), `adding: ${M}#1 ${NOW}\nadded: ${M}#1 ${c.id}\nfields: ${M}#1 ${c.id}\n`);
+  assert.deepEqual(r.added, [`${M}#1`]);
+});
+
+test("a dry run writes no journal, and a second --apply adds nothing", () => {
+  const w = world();
+  issue(w, M, 1);
+  issue(w, S, 2);
+  const journal = journalPath();
+  run(w, "--journal", journal);
+  assert.equal(existsSync(journal), false);
+  apply(w, journal);
+  const again = apply(w, journal, { now: LATER });
+  assert.deepEqual(again.writes, []);
+  assert.deepEqual(again.r.added, []);
+  assert.equal(again.r.counts[M].carded, 1);
+});
+
+test("a rate limit stops --apply cleanly, and the rerun repairs only that card's empty fields and continues", () => {
+  const w = world();
+  const one = issue(w, M, 1, { labels: ["P2", "bug"] });
+  const two = issue(w, M, 2, { labels: ["P3", "ux"] });
+  const byHand = issue(w, S, 3, { labels: ["P1", "bug"] });
+  card(w, byHand);
+  const journal = journalPath();
+  fails(() => apply(w, journal, { gh: failingSetField(w, 2, RATE) }), 4, /rate limit after 2 writes; nothing else was written\. Rerun sync --apply in 30 seconds to continue/);
+  assert.deepEqual(cardOf(w, one).values, { Repos: [M] });
+  assert.equal(cardOf(w, two), undefined);
+
+  cardOf(w, one).values.Repos = [S]; // changed by hand: not empty, so not repaired
+  const { r, writes } = apply(w, journal, { now: LATER });
+  assert.deepEqual(writes, ["setField", "setField", "addItem", "setField", "setField", "setField"]);
+  assert.deepEqual(cardOf(w, one).values, { Repos: [S], Priority: "P2", "Work Type": ["bug"] });
+  assert.deepEqual(cardOf(w, two).values, { Repos: [M], Priority: "P3", Tags: ["ux"] });
+  assert.deepEqual(cardOf(w, byHand).values, {});
+  assert.deepEqual(r.repaired, [{ issue: `${M}#1`, fields: ["Priority", "Work Type"] }]);
+  assert.deepEqual(r.added, [`${M}#2`]);
+  // Done: a third run touches nothing, not even fields emptied by hand since.
+  cardOf(w, one).values = {};
+  assert.deepEqual(apply(w, journal, { now: LATER }).writes, []);
+});
+
+test("a rate limit with no retry-after asks for a minute", () => {
+  const w = world();
+  issue(w, M, 1);
+  fails(() => apply(w, journalPath(), { gh: failingSetField(w, 1, new Error("API rate limit exceeded")) }), 4, /after 1 writes.*in 60 seconds/);
+});
+
+test("a journal card not listed yet waits two minutes, and one removed from the board is not added back", () => {
+  const w = world();
+  issue(w, M, 1);
+  issue(w, M, 2);
+  issue(w, M, 3);
+  issue(w, M, 4, { labels: ["security"] });
+  const journal = journalPath();
+  mkdirSync(join(journal, ".."), { recursive: true });
+  writeFileSync(journal, `adding: ${M}#1 2026-12-02T09:59:00.000Z\nadding: ${M}#2 2026-12-02T09:00:00.000Z\nadded: ${M}#2 PVTI_gone\nadding: ${M}#3 2026-12-02T09:00:00.000Z\nadding: ${M}#4 2026-12-02T09:00:00.000Z\n`);
+  const { r, writes } = apply(w, journal);
+  // #3's add never finished, so it is added; #4 was approved then and is held again without --approve.
+  assert.deepEqual(r.added, [`${M}#3`]);
+  assert.deepEqual(refs(r.held), [`${M}#4`]);
+  assert.deepEqual(writes.filter((x) => x === "addItem"), ["addItem"]);
+  assert.deepEqual(r.warnings, [
+    `${M}#1: added under two minutes ago and not listed yet; not added again. Rerun in two minutes.`,
+    `${M}#2: sync added it before and it is no longer on the board; not added again`,
+  ]);
+});
+
+test("the journal must live outside every repository", () => {
+  const w = world();
+  issue(w, M, 1);
+  const repo = join(newLog(), "..");
+  mkdirSync(join(repo, ".git"));
+  fails(() => apply(w, join(repo, "deep", "journal.log")), 2, /inside a git repository/);
+  assert.deepEqual(w.db.writes, []);
 });

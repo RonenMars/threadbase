@@ -234,7 +234,7 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
           `query($id:ID!,$after:String){ node(id:$id){ ... on ProjectV2 { items(first:100,after:$after){ pageInfo{ hasNextPage endCursor }
             nodes{ id type content{ ... on Issue { number title url state body author{ login } labels(first:100){ nodes{ name } } repository{ name } } }
               stage: ${text("QA Stage")} run: ${text("Integration Run")} build: ${text("Build")} scope: ${text("QA Scope")}
-              repos: ${text("Repos")} workType: ${text("Work Type")} tags: ${text("Tags")} } } } } }`,
+              priority: ${text("Priority")} repos: ${text("Repos")} workType: ${text("Work Type")} tags: ${text("Tags")} } } } } }`,
           { id: projectId, after },
         ).node.items;
         for (const n of page.nodes) {
@@ -249,7 +249,7 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
           items.push({
             id: n.id, type: n.type, repo: c.repository.name, number: c.number, title: c.title, url: c.url, body: c.body ?? "", author: c.author?.login,
             labels: c.labels.nodes.map((l) => l.name), stage: v(n.stage), run: v(n.run), build: v(n.build), scope: v(n.scope),
-            repos: names(n.repos), workType: names(n.workType), tags: names(n.tags),
+            priority: v(n.priority), repos: names(n.repos), workType: names(n.workType), tags: names(n.tags),
           });
         }
         after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;

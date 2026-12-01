@@ -2,7 +2,9 @@
 // GitHub Projects tracking for integration batches. Reference: github-tracking.md.
 // It never merges, never deploys, and never writes a qa_head or qa_verdict line: land-pr.sh
 // reading those lines stays the only merge gate.
-import { appendFileSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
@@ -768,11 +770,37 @@ function cardFields(project, i, unmapped) {
   return fields;
 }
 
+export const SYNC_JOURNAL = join(homedir(), ".local/state/tb-qa/sync-journal.log");
+
+/** The cards earlier syncs made, by repo#number: when the last add started, its card id, whether its fields were set. */
+function readJournal(path) {
+  const cards = new Map();
+  if (!existsSync(path)) return cards;
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    const [kind, key, value] = line.split(" ");
+    if (kind === "adding:") cards.set(key, { at: value });
+    else if (kind === "added:") cards.set(key, { ...cards.get(key), itemId: value });
+    else if (kind === "fields:") cards.set(key, { ...cards.get(key), fields: true });
+  }
+  return cards;
+}
+
+function insideRepo(path) {
+  for (let dir = dirname(resolve(path)); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return true;
+    if (dir === dirname(dir)) return false;
+  }
+}
+
+const sleepFor = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
 /** Adds open Threadbase issues to the board as cards. A dry run unless `apply`. */
-export function sync(gh, { exclude = [], approve = [] } = {}) {
+export function sync(gh, { exclude = [], approve = [], apply = false, journal = SYNC_JOURNAL, sleep = sleepFor, now = new Date().toISOString() } = {}) {
   const warnings = [];
   const project = loadProject(gh);
-  const carded = new Set(gh.listItems(project.id).items.map(ref));
+  const carded = new Map(gh.listItems(project.id).items.map((item) => [ref(item), item]));
+  const journaled = readJournal(journal);
+  const repair = [];
   const counts = {};
   const add = [];
   const held = [];
@@ -783,8 +811,20 @@ export function sync(gh, { exclude = [], approve = [] } = {}) {
       else {
         c.issues += 1;
         if (isWaveRecord(gh, i)) c.waves += 1;
-        else if (carded.has(ref(i))) c.carded += 1;
-        else if (exclude.includes(ref(i))) c.excluded += 1;
+        else if (carded.has(ref(i))) {
+          c.carded += 1;
+          // Only a card this tool added and has not finished: a card added by hand, or finished, is never touched.
+          const j = journaled.get(ref(i));
+          if (j?.itemId && !j.fields) repair.push({ ...i, item: carded.get(ref(i)) });
+        } else if (journaled.get(ref(i))?.itemId || Date.parse(now) - Date.parse(journaled.get(ref(i))?.at) < CREATE_SETTLE_MS) {
+          c.carded += 1;
+          // The board lists a new card a few seconds late, like the issue list after a create.
+          warnings.push(
+            Date.parse(now) - Date.parse(journaled.get(ref(i)).at) < CREATE_SETTLE_MS
+              ? `${ref(i)}: added under two minutes ago and not listed yet; not added again. Rerun in two minutes.`
+              : `${ref(i)}: sync added it before and it is no longer on the board; not added again`,
+          );
+        } else if (exclude.includes(ref(i))) c.excluded += 1;
         else {
           const rules = holdRules(gh, i);
           if (rules.length && !approve.includes(ref(i))) {
@@ -802,11 +842,47 @@ export function sync(gh, { exclude = [], approve = [] } = {}) {
   for (const i of add) i.fields = cardFields(project, i, unmapped);
   for (const a of approve) if (!add.some((i) => i.rules.length && ref(i) === a)) warnings.push(`--approve ${a} ignored: it is not a held issue`);
   // An approved issue's title is still held content: it is never printed.
-  return {
-    dryRun: true, project: project.title, counts,
+  const result = {
+    dryRun: !apply, project: project.title, counts,
     add: add.map((i) => ({ issue: ref(i), ...(i.rules.length ? { approved: true } : { title: i.title }), fields: i.fields })),
-    held, unmapped, noPriority: add.filter((i) => !i.fields.Priority).map(ref), warnings,
+    repair: repair.map(ref), held, unmapped, noPriority: add.filter((i) => !i.fields.Priority).map(ref), warnings,
   };
+  if (!apply) return result;
+
+  if (insideRepo(journal)) throw new QaError(`the journal ${journal} is inside a git repository; keep it outside every repository`, 2);
+  mkdirSync(dirname(journal), { recursive: true });
+  appendFileSync(journal, "");
+  let writes = 0;
+  const step = (fn) => {
+    if (writes) sleep(1000);
+    const out = fn();
+    writes += 1;
+    return out;
+  };
+  const paced = { setField: (...args) => step(() => gh.setField(...args)) };
+  Object.assign(result, { added: [], repaired: [] });
+  try {
+    for (const i of repair) {
+      const have = { Repos: i.item.repos, Priority: i.item.priority, "Work Type": i.item.workType, Tags: i.item.tags };
+      const empty = Object.fromEntries(Object.entries(cardFields(project, i, {})).filter(([name]) => !have[name].length));
+      setStageAndFields(paced, project, i.item.id, empty);
+      appendLine(journal, `fields: ${ref(i)} ${i.item.id}`);
+      if (Object.keys(empty).length) result.repaired.push({ issue: ref(i), fields: Object.keys(empty) });
+    }
+    for (const i of add) {
+      appendLine(journal, `adding: ${ref(i)} ${now}`);
+      const itemId = step(() => gh.addItem(project.id, i.nodeId));
+      appendLine(journal, `added: ${ref(i)} ${itemId}`);
+      setStageAndFields(paced, project, itemId, i.fields);
+      appendLine(journal, `fields: ${ref(i)} ${itemId}`);
+      result.added.push(ref(i));
+    }
+  } catch (e) {
+    if (!/rate limit/i.test(e.message)) throw e;
+    const wait = /retry-after:?\s*(\d+)/i.exec(e.message)?.[1] ?? 60;
+    throw new QaError(`stopped by GitHub's rate limit after ${writes} writes; nothing else was written. Rerun sync --apply in ${wait} seconds to continue.`, 4);
+  }
+  return result;
 }
 
 // ---------- CLI ----------
@@ -818,7 +894,7 @@ const USAGE = `usage: node tb-qa.mjs <command>
   pull    --spec <batch.json> --log <run-log.md> [--no-project]
   deps    --spec <batch.json> [--log <run-log.md>] [--gate qa|merge|release] [--apply]
   report  [--run <id>] [--no-project]
-  sync    [--exclude <repo#N>]... [--approve <repo#N>]...
+  sync    [--exclude <repo#N>]... [--approve <repo#N>]... [--journal <path>] [--apply]
   check   <file>...
 exit: 0 ok, 1 error, 2 usage or spec, 3 gate or guard closed, 4 permission, 5 conflict, 6 sensitive content`;
 
@@ -840,6 +916,7 @@ export function main(argv, gh = createClient()) {
       overwrite: { type: "string", multiple: true },
       exclude: { type: "string", multiple: true },
       approve: { type: "string", multiple: true },
+      journal: { type: "string" },
     },
   });
   const [command, ...files] = positionals;
@@ -856,7 +933,7 @@ export function main(argv, gh = createClient()) {
   if (command === "pull") return pull(gh, spec(), common);
   if (command === "deps") return dependencies(gh, spec(), { ...common, gate: v.gate, apply: v.apply });
   if (command === "report") return report(gh, { run: v.run, ...common });
-  if (command === "sync") return sync(gh, { exclude: v.exclude, approve: v.approve });
+  if (command === "sync") return sync(gh, { exclude: v.exclude, approve: v.approve, apply: v.apply, journal: v.journal ?? SYNC_JOURNAL });
   if (command === "check" && files.length) {
     assertPublishable(Object.fromEntries(files.map((f) => [f, readFileSync(f, "utf8")])));
     return { clean: files };
