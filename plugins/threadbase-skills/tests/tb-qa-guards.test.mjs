@@ -8,7 +8,7 @@ import { createClient } from "../skills/integration-by-batches/qa-github.mjs";
 import { PROJECT_TITLE, bootstrap, dependencies, publish, pull, report, stageProblems } from "../skills/integration-by-batches/tb-qa.mjs";
 import { fakeGitHub } from "./fake-github.mjs";
 import {
-  M, S, approve, dep, fails, mobileBuild, mobileSpec, newLog, read, sha, streamerBuild, streamerSpec, world,
+  M, S, approve, boardReply, dep, fails, mobileBuild, mobileSpec, newLog, read, recordCalls, sha, streamerBuild, streamerSpec, world, writesIn,
 } from "./fixtures.mjs";
 
 test("spec validation rejects each malformed field", () => {
@@ -463,4 +463,82 @@ test("a view is created under the owner's login", () => {
   assert.ok(calls[0].args.includes("users/RonenMars/projectsV2/2/views"), calls[0].args.join(" "));
   assert.ok(calls[0].args.includes("POST"));
   assert.deepEqual(JSON.parse(calls[0].input), { name: "Blocked", layout: "table" });
+});
+
+// A write method the fake does not list as a read must show up in db.writes, even one it cannot model.
+test("the fake counts every method outside its read list as a write", () => {
+  const w = fakeGitHub();
+  w.gh.findProjects("x");
+  w.gh.listQaIssues(M);
+  w.gh.hasLabel(M, "x");
+  w.gh.contains(M, "a", "b");
+  w.gh.getRelease(M, "v1");
+  assert.deepEqual(w.db.writes, []);
+  assert.throws(() => w.gh.closeIssue(M, 1), /fake GitHub has no closeIssue/);
+  assert.deepEqual(w.db.writes, ["closeIssue"]);
+});
+
+test("report sends only GET requests and GraphQL queries", () => {
+  const item = { type: "ISSUE", content: { number: 1, title: "t", url: "u", state: "OPEN", body: "", author: { login: "RonenMars" }, labels: { nodes: [{ name: "tb-qa" }] }, repository: { name: M } } };
+  const calls = recordCalls(boardReply([item]), (gh) => report(gh));
+  assert.equal(calls.length, 4, "two title lookups, the project, the items");
+  assert.deepEqual(writesIn(calls), []);
+  // The check itself sees both kinds of write.
+  assert.deepEqual(writesIn(recordCalls(() => ({}), (gh) => gh.addLabels(M, 1, ["x"]))), [{ method: "POST", path: `repos/RonenMars/${M}/issues/1/labels` }]);
+  assert.equal(writesIn(recordCalls(() => ({ data: {} }), (gh) => gh.updateProject("P1", {}))).length, 1);
+});
+
+const ISSUE_ITEM = {
+  type: "ISSUE",
+  content: { number: 7, title: "t", url: "u", state: "OPEN", body: "b", author: { login: "RonenMars" }, labels: { nodes: [{ name: "tb-qa" }, { name: "P1" }] }, repository: { name: M } },
+  stage: { name: "Queued" }, run: { text: "r1" }, build: null, scope: null,
+};
+const ISSUE_SHAPE = { type: "ISSUE", repo: M, number: 7, title: "t", url: "u", body: "b", author: "RonenMars", labels: ["tb-qa", "P1"], stage: "Queued", run: "r1", build: "", scope: "" };
+
+// A PR and a draft come back with empty content under the Issue fragment; a card you cannot see has none.
+test("listItems returns issues with labels, body and author, and counts what it skips", () => {
+  const items = [ISSUE_ITEM, { type: "PULL_REQUEST", content: {} }, { type: "DRAFT_ISSUE", content: {} }, { type: "REDACTED", content: null }];
+  let result;
+  recordCalls(boardReply(items), (gh) => (result = gh.listItems("P1")));
+  assert.deepEqual(result, { items: [ISSUE_SHAPE], skipped: { PULL_REQUEST: 1, DRAFT_ISSUE: 1, REDACTED: 1 } });
+});
+
+test("the fake's listItems has the client's shape and skips PRs and drafts", () => {
+  const w = world();
+  publish(w.gh, mobileSpec(), { logPath: newLog() });
+  const projectId = w.db.projects[0].id;
+  w.db.items.push({ id: "PVTI_pr", projectId, type: "PULL_REQUEST", values: {} }, { id: "PVTI_d", projectId, type: "DRAFT_ISSUE", values: {} });
+  const { items, skipped } = w.gh.listItems(projectId);
+  assert.deepEqual(skipped, { PULL_REQUEST: 1, DRAFT_ISSUE: 1 });
+  assert.equal(items.length, 1);
+  assert.deepEqual(Object.keys(items[0]).sort(), Object.keys(ISSUE_SHAPE).sort());
+  assert.ok(items[0].labels.includes("tb-qa") && items[0].body.includes("tb-qa:repo=") && items[0].author === "RonenMars");
+});
+
+// The live board holds backlog cards (#1646-#1648) and wave records labelled only tb-qa.
+test("report counts only wave records, keeps stageless ones, and prints the same fields as before", () => {
+  const w = world();
+  const projectId = w.db.projects[0].id;
+  const marker = `<!-- tb-qa:repo=${M};run=r;batch=B9 -->`;
+  const card = (labels, { body = "", author = "RonenMars", stage } = {}) => {
+    const issue = w.gh.createIssue(M, { title: "x", body, labels });
+    w.issue(M, issue.number).author = author;
+    w.gh.addItem(projectId, issue.nodeId);
+    if (stage) w.db.items.at(-1).values["QA Stage"] = stage;
+    return issue.number;
+  };
+  card([], { stage: "Queued" }); // a backlog card with a stage, like #1646
+  card(["bug"]);
+  card([], { body: marker, author: "someone-else" });
+  w.db.items.push({ id: "PVTI_pr", projectId, type: "PULL_REQUEST", values: { "QA Stage": "Merged" } });
+  const onlyTbQa = card(["tb-qa"], { stage: "In QA" });
+  const stageless = card(["threadwave"]);
+  const repoLabel = card(["threadwave:mobile"], { stage: "Queued" });
+  const byMarker = card([], { body: marker });
+
+  const r = report(w.gh);
+  const numbers = Object.fromEntries(Object.entries(r.byStage).map(([stage, list]) => [stage, list.map((i) => i.number)]));
+  assert.deepEqual(numbers, { "In QA": [onlyTbQa], "(no stage)": [stageless, byMarker], Queued: [repoLabel] });
+  assert.equal(r.total, 4);
+  assert.deepEqual(Object.keys(r.byStage["In QA"][0]).sort(), ["build", "number", "repo", "run", "scope", "stage", "title", "url"]);
 });

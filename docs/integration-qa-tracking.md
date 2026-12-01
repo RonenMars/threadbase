@@ -73,7 +73,8 @@ node $T bootstrap --rename
 ```
 
 `--rename` changes the title, and replaces the description and readme only where they are empty or still the earlier generated text.
-It renames the earlier views, and moves the Upcoming Waves filter (earlier Release Preview) only while it is still the earlier generated one.
+It renames the earlier views, and replaces a view's filter only while it is still one an earlier bootstrap generated: the Upcoming Waves filter (earlier Release Preview), and the Wave Pipeline, Active Waves, Mobile Waves and Streamer Waves filters from before the wave-label filters.
+Any other filter is reported and left alone, and a second run changes nothing.
 `publish` no longer applies `user-facing`, so that earlier filter misses new records.
 It also does everything a plain run does, so it adds the new labels and the Active Waves view.
 On a public Project all of it is public at once.
@@ -126,14 +127,18 @@ The repository is GitHub's own `Repository` field.
 
 | View | Layout | Filter |
 |---|---|---|
-| Wave Pipeline | board by QA Stage | none |
-| Active Waves | table | `-qa-stage:Queued,Merged,Released,Cancelled` |
-| Mobile Waves | table | `repo:RonenMars/threadbase-mobile -qa-stage:Merged,Released,Cancelled` |
-| Streamer Waves | table | `repo:RonenMars/threadbase-streamer -qa-stage:Merged,Released,Cancelled` |
+| Wave Pipeline | board by QA Stage | `label:threadwave,tb-qa` |
+| Active Waves | table | `label:threadwave,tb-qa -qa-stage:Queued,Merged,Released,Cancelled` |
+| Mobile Waves | table | `label:threadwave,tb-qa repo:RonenMars/threadbase-mobile -qa-stage:Merged,Released,Cancelled` |
+| Streamer Waves | table | `label:threadwave,tb-qa repo:RonenMars/threadbase-streamer -qa-stage:Merged,Released,Cancelled` |
 | Ready for Validation | table | `qa-stage:"Ready for QA","In QA"` |
 | Blocked Waves | table | `qa-stage:Blocked` |
 | Upcoming Waves | table | `label:"threadwave:preview" -qa-stage:Released,Cancelled` |
 | Wave History | table | `qa-stage:Merged,Released,Cancelled` |
+
+The board also holds cards that are not waves, so the first four views select wave records by label.
+`label:threadwave,tb-qa` matches either label: records published before the `threadwave` label carry only `tb-qa`.
+These label filters have not been tried on a real board yet.
 
 ## Batch issue format
 

@@ -30,15 +30,18 @@ export const FIELDS = [
 
 const owned = (owner, repo) => `repo:${owner}/${repo}`;
 const openIn = (owner, repo) => `${owned(owner, repo)} -qa-stage:Merged,Released,Cancelled`;
-// `legacy` and `legacyFilter` are what an older board gave the same view.
+const ACTIVE = "-qa-stage:Queued,Merged,Released,Cancelled";
+// The board also holds backlog cards. Live records written before the threadwave label carry only tb-qa; a comma means either.
+const WAVES = "label:threadwave,tb-qa";
+// `legacy` and `legacyFilters` are what an older board gave the same view; --rename replaces only those filters.
 export const views = (owner) => [
-  { name: "Wave Pipeline", legacy: "Integration Pipeline", layout: "board", filter: "", columnBy: "QA Stage" },
-  { name: "Active Waves", layout: "table", filter: "-qa-stage:Queued,Merged,Released,Cancelled" },
-  { name: "Mobile Waves", legacy: "Mobile QA", layout: "table", filter: openIn(owner, "threadbase-mobile") },
-  { name: "Streamer Waves", legacy: "Streamer QA", layout: "table", filter: openIn(owner, "threadbase-streamer") },
+  { name: "Wave Pipeline", legacy: "Integration Pipeline", layout: "board", filter: WAVES, legacyFilters: [""], columnBy: "QA Stage" },
+  { name: "Active Waves", layout: "table", filter: `${WAVES} ${ACTIVE}`, legacyFilters: [ACTIVE] },
+  { name: "Mobile Waves", legacy: "Mobile QA", layout: "table", filter: `${WAVES} ${openIn(owner, "threadbase-mobile")}`, legacyFilters: [openIn(owner, "threadbase-mobile")] },
+  { name: "Streamer Waves", legacy: "Streamer QA", layout: "table", filter: `${WAVES} ${openIn(owner, "threadbase-streamer")}`, legacyFilters: [openIn(owner, "threadbase-streamer")] },
   { name: "Ready for Validation", legacy: "Ready for Testing", layout: "table", filter: 'qa-stage:"Ready for QA","In QA"' },
   { name: "Blocked Waves", legacy: "Blocked", layout: "table", filter: "qa-stage:Blocked" },
-  { name: "Upcoming Waves", legacy: "Release Preview", layout: "table", filter: 'label:"threadwave:preview" -qa-stage:Released,Cancelled', legacyFilter: "label:user-facing -qa-stage:Released,Cancelled" },
+  { name: "Upcoming Waves", legacy: "Release Preview", layout: "table", filter: 'label:"threadwave:preview" -qa-stage:Released,Cancelled', legacyFilters: ["label:user-facing -qa-stage:Released,Cancelled"] },
   { name: "Wave History", legacy: "History", layout: "table", filter: "qa-stage:Merged,Released,Cancelled" },
 ];
 const VIEW_FIELDS = ["Title", "Repository", "QA Stage", "QA Scope", "Integration Run", "Build"];
@@ -198,7 +201,7 @@ export function bootstrap(gh, { dryRun = false, rename = false } = {}) {
         } else report.manual.push(`View "${have.name}": bootstrap --rename renames it to "${want.name}".`);
       }
       if (have.filter !== want.filter) {
-        if (rename && have.filter === want.legacyFilter) {
+        if (rename && want.legacyFilters?.includes(have.filter)) {
           input.filter = want.filter;
           changes.push(`filter of view "${want.name}"`);
         } else report.warnings.push(`view "${have.name}" has a different filter than the default \`${want.filter || "(none)"}\`; left as is`);
@@ -635,9 +638,18 @@ export function pull(gh, spec, { logPath, project: useProject = true } = {}) {
   };
 }
 
+// The board also holds backlog cards; a wave record is labelled tb-qa or threadwave*, or is an owner's issue with the marker.
+const isWaveRecord = (gh, i) =>
+  i.labels.some((l) => l === "tb-qa" || l.startsWith("threadwave")) || (i.author === gh.owner && Boolean(parseMarker(i.body)));
+
 export function report(gh, { run, project: useProject = true } = {}) {
   let items;
-  if (useProject) items = gh.listItems(loadProject(gh).id);
+  if (useProject) {
+    items = gh
+      .listItems(loadProject(gh).id)
+      .items.filter((i) => isWaveRecord(gh, i))
+      .map(({ repo, number, title, url, stage, run: r, build, scope }) => ({ repo, number, title, url, stage, run: r, build, scope }));
+  }
   else {
     items = REPOS.flatMap((repo) =>
       gh.listQaIssues(repo).map((i) => {

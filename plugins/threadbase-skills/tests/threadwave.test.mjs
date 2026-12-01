@@ -28,6 +28,15 @@ const OLD_VIEWS = {
   "Wave History": "History",
 };
 const OLD_PREVIEW = "label:user-facing -qa-stage:Released,Cancelled";
+// The filters a board made before the wave-label filters carries (Project #2 today).
+const OLD_FILTERS = {
+  "Wave Pipeline": "",
+  "Active Waves": "-qa-stage:Queued,Merged,Released,Cancelled",
+  "Mobile Waves": "repo:RonenMars/threadbase-mobile -qa-stage:Merged,Released,Cancelled",
+  "Streamer Waves": "repo:RonenMars/threadbase-streamer -qa-stage:Merged,Released,Cancelled",
+  "Upcoming Waves": OLD_PREVIEW,
+};
+const WAVES = "label:threadwave,tb-qa";
 const NEW_VIEWS = ["Wave Pipeline", "Active Waves", "Mobile Waves", "Streamer Waves", "Ready for Validation", "Blocked Waves", "Upcoming Waves", "Wave History"];
 
 /** A board exactly as the pre-ThreadWave bootstrap left it. */
@@ -38,10 +47,21 @@ function oldBoard() {
   Object.assign(p, { title: OLD_TITLE, shortDescription: OLD_DESCRIPTION, readme: OLD_README });
   p.views = p.views
     .filter((v) => OLD_VIEWS[v.name])
-    .map((v) => ({ ...v, name: OLD_VIEWS[v.name], filter: v.name === "Upcoming Waves" ? OLD_PREVIEW : v.filter }));
+    .map((v) => ({ ...v, name: OLD_VIEWS[v.name], filter: OLD_FILTERS[v.name] ?? v.filter }));
   w.db.writes.length = 0;
   return { w, p };
 }
+
+/** A board with today's view names and the filters from before the wave-label filters. */
+function liveBoard() {
+  const w = fakeGitHub();
+  bootstrap(w.gh);
+  const [p] = w.db.projects;
+  for (const v of p.views) v.filter = OLD_FILTERS[v.name] ?? v.filter;
+  w.db.writes.length = 0;
+  return { w, p };
+}
+const filterOf = (p, name) => p.views.find((v) => v.name === name).filter;
 
 test("a new board carries the ThreadWave identity and the eight views", () => {
   const w = fakeGitHub();
@@ -53,7 +73,7 @@ test("a new board carries the ThreadWave identity and the eight views", () => {
   assert.deepEqual(p.views.map((v) => v.name), NEW_VIEWS);
   const filter = (name) => views("o").find((v) => v.name === name).filter;
   assert.equal(filter("Upcoming Waves"), 'label:"threadwave:preview" -qa-stage:Released,Cancelled');
-  assert.equal(filter("Active Waves"), "-qa-stage:Queued,Merged,Released,Cancelled");
+  assert.equal(filter("Active Waves"), "label:threadwave,tb-qa -qa-stage:Queued,Merged,Released,Cancelled");
   for (const name of ["threadwave", "threadwave:run", "threadwave:finding", "threadwave:dependency", "threadwave:cross-repo", "threadwave:preview"]) {
     assert.ok(w.db.labels.has(`${M}:${name}`) && w.db.labels.has(`${S}:${name}`), name);
   }
@@ -278,4 +298,56 @@ test("the ThreadWave skill name is an alias; the old name and phrases still trig
   }
   assert.ok(shared.includes("(threadwave.md)"));
   assert.ok(existsSync(join(skills, "integration-by-batches/threadwave.md")));
+});
+
+// The fake cannot run filters: these assert the exact strings; what they select is checked on a temporary board.
+test("each wave view filters on the wave labels and lists the filters it replaces", () => {
+  const row = (name) => {
+    const v = views("RonenMars").find((x) => x.name === name);
+    return [v.filter, v.legacyFilters];
+  };
+  assert.deepEqual(row("Wave Pipeline"), [WAVES, [""]]);
+  assert.deepEqual(row("Active Waves"), [`${WAVES} -qa-stage:Queued,Merged,Released,Cancelled`, ["-qa-stage:Queued,Merged,Released,Cancelled"]]);
+  assert.deepEqual(row("Mobile Waves"), [
+    `${WAVES} repo:RonenMars/threadbase-mobile -qa-stage:Merged,Released,Cancelled`,
+    ["repo:RonenMars/threadbase-mobile -qa-stage:Merged,Released,Cancelled"],
+  ]);
+  assert.deepEqual(row("Streamer Waves"), [
+    `${WAVES} repo:RonenMars/threadbase-streamer -qa-stage:Merged,Released,Cancelled`,
+    ["repo:RonenMars/threadbase-streamer -qa-stage:Merged,Released,Cancelled"],
+  ]);
+  assert.deepEqual(row("Upcoming Waves"), ['label:"threadwave:preview" -qa-stage:Released,Cancelled', [OLD_PREVIEW]]);
+  for (const name of ["Ready for Validation", "Blocked Waves", "Wave History"]) assert.equal(row(name)[1], undefined, name);
+});
+
+test("--rename moves each recognised old wave filter, keeps an unknown one with a warning, and a second run writes nothing", () => {
+  const { w, p } = liveBoard();
+  p.views.find((v) => v.name === "Streamer Waves").filter = "label:mine";
+  const result = bootstrap(w.gh, { rename: true });
+  assert.deepEqual(result.created, ['filter of view "Wave Pipeline"', 'filter of view "Active Waves"', 'filter of view "Mobile Waves"', 'filter of view "Upcoming Waves"']);
+  assert.equal(filterOf(p, "Wave Pipeline"), WAVES);
+  assert.equal(filterOf(p, "Active Waves"), `${WAVES} -qa-stage:Queued,Merged,Released,Cancelled`);
+  assert.equal(filterOf(p, "Mobile Waves"), `${WAVES} repo:RonenMars/threadbase-mobile -qa-stage:Merged,Released,Cancelled`);
+  assert.equal(filterOf(p, "Upcoming Waves"), 'label:"threadwave:preview" -qa-stage:Released,Cancelled');
+  assert.equal(filterOf(p, "Streamer Waves"), "label:mine");
+  assert.deepEqual(result.warnings.filter((x) => /different filter/.test(x)), [
+    `view "Streamer Waves" has a different filter than the default \`${WAVES} repo:RonenMars/threadbase-streamer -qa-stage:Merged,Released,Cancelled\`; left as is`,
+  ]);
+  assert.deepEqual(w.db.writes, ["updateView", "updateView", "updateView", "updateView"]);
+
+  w.db.writes.length = 0;
+  const again = bootstrap(w.gh, { rename: true });
+  assert.deepEqual([again.created, w.db.writes], [[], []]);
+  assert.equal(again.warnings.filter((x) => /different filter/.test(x)).length, 1, "only the unknown filter is warned about");
+});
+
+test("a filter already in the new form is left alone, and without --rename no old filter moves", () => {
+  const { w, p } = liveBoard();
+  p.views.find((v) => v.name === "Mobile Waves").filter = views("RonenMars").find((v) => v.name === "Mobile Waves").filter;
+  const result = bootstrap(w.gh);
+  assert.deepEqual(w.db.writes, []);
+  assert.equal(filterOf(p, "Wave Pipeline"), "");
+  assert.equal(filterOf(p, "Streamer Waves"), OLD_FILTERS["Streamer Waves"]);
+  const warned = result.warnings.filter((x) => /different filter/.test(x)).map((x) => /^view "([^"]+)"/.exec(x)[1]);
+  assert.deepEqual(warned, ["Wave Pipeline", "Active Waves", "Streamer Waves", "Upcoming Waves"]);
 });
