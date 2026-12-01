@@ -22,7 +22,7 @@ test("1 first bootstrap creates a private project, links, fields, labels and vie
   assert.equal(p.title, PROJECT_TITLE);
   assert.equal(result.visibility, "private");
   assert.deepEqual(p.repositories, [`RonenMars/${M}`, `RonenMars/${S}`]);
-  assert.deepEqual(p.fields.map((f) => f.name).slice(2), ["QA Stage", "Integration Run", "Build", "QA Scope"]);
+  assert.deepEqual(p.fields.map((f) => f.name).slice(2), ["QA Stage", "Integration Run", "Build", "QA Scope", "Roadmap", "Feature Stage", "Priority", "Repos", "Work Type", "Tags"]);
   assert.equal(p.fields.find((f) => f.name === "QA Stage").options.length, 11);
   assert.deepEqual(p.views.map((v) => v.name), ["Wave Pipeline", "Active Waves", "Mobile Waves", "Streamer Waves", "Ready for Validation", "Blocked Waves", "Upcoming Waves", "Wave History"]);
   assert.deepEqual(p.views[0].columnBy, ["QA Stage"]);

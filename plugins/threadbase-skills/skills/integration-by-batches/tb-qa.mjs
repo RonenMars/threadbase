@@ -20,12 +20,23 @@ const HOLD_STAGES = ["Needs Fix", "Blocked", "Cancelled"];
 // In STAGES order. Applies to new options only: bootstrap never recolors a board.
 const STAGE_COLORS = ["GRAY", "BLUE", "RED", "PURPLE", "YELLOW", "RED", "GREEN", "ORANGE", "PINK", "GREEN", "GRAY"];
 
+// Every active public repo the Repos field can name; REPOS (mobile, streamer) is only what tb-qa links and labels.
+const BOARD_REPOS = ["threadbase", "homebrew-threadbase", ...["agent-types", "ci-dashboard", "core", "electron", "intellij", "marketing", "menubar", "mobile", "multi-agent-orchestration", "relay", "scanner", "streamer", "ui", "vscode", "website"].map((r) => `threadbase-${r}`)];
+
 const option = (name, color) => ({ name, color, description: "" });
 export const FIELDS = [
   { name: "QA Stage", dataType: "SINGLE_SELECT", options: STAGES.map((s, i) => option(s, STAGE_COLORS[i])) },
   { name: "Integration Run", dataType: "TEXT" },
   { name: "Build", dataType: "TEXT" },
   { name: "QA Scope", dataType: "SINGLE_SELECT", options: SCOPES.map((s) => option(s, "GRAY")) },
+  ...[
+    ["Roadmap", "SINGLE_SELECT", ["Now", "Next", "Later"]],
+    ["Feature Stage", "SINGLE_SELECT", ["Idea", "Planned", "In Progress", "QA", "Pre-release", "Released", "Cancelled"]],
+    ["Priority", "SINGLE_SELECT", ["P0", "P1", "P2", "P3"]],
+    ["Repos", "MULTI_SELECT", BOARD_REPOS],
+    ["Work Type", "MULTI_SELECT", ["bug", "enhancement", "documentation", "tech-debt", "question"]],
+    ["Tags", "MULTI_SELECT", ["ux", "provider", "security", "performance", "observability", "native", "platform", "e2e", "ci", "needs-triage", "ready-for-human", "ready-for-agent"]],
+  ].map(([name, dataType, names]) => ({ name, dataType, options: names.map((n) => option(n, "GRAY")) })),
 ];
 
 const owned = (owner, repo) => `repo:${owner}/${repo}`;

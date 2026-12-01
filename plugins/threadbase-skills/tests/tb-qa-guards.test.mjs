@@ -605,13 +605,12 @@ test("multi-select fields send their own inputs; single-select and text send wha
 test("the fake stores multi-select options and values the way the client reads them", () => {
   const w = world();
   const p = w.db.projects[0];
-  w.gh.createField(p.id, { name: "Tags", dataType: "MULTI_SELECT", options: [{ name: "ux", color: "GRAY", description: "" }, { name: "ci", color: "GRAY", description: "" }] });
   const tags = w.gh.getProject(p.id).fields.find((f) => f.name === "Tags");
-  assert.deepEqual(tags.options.map((o) => o.name), ["ux", "ci"]);
+  const pick = ["ci", "ux"].map((n) => tags.options.find((o) => o.name === n).id);
   const { itemId } = publish(w.gh, mobileSpec(), { logPath: newLog() });
-  w.gh.setField(p.id, itemId, tags.id, { multiSelectOptionIds: tags.options.map((o) => o.id) });
+  w.gh.setField(p.id, itemId, tags.id, { multiSelectOptionIds: pick });
   const [listed] = w.gh.listItems(p.id).items;
-  assert.deepEqual([listed.tags, listed.repos, listed.workType], [["ux", "ci"], [], []]);
+  assert.deepEqual([listed.tags, listed.repos, listed.workType], [["ci", "ux"], [], []]);
 });
 
 test("bootstrap checks every field before its first write: one bad field among several stops with nothing sent", () => {
@@ -632,4 +631,36 @@ test("bootstrap checks every field before its first write: one bad field among s
   ]);
   assert.deepEqual(fieldProblems([{ name: "Build", dataType: "TEXT" }], live), ['field "Build" exists as NUMBER, expected TEXT; rename it in the UI']);
   assert.deepEqual(fieldProblems([{ name: "Build", dataType: "TEXT" }], [field(["Build", "TEXT"], 1)]), []);
+});
+
+test("bootstrap adds the six roadmap and feature fields with their exact options; a rerun writes nothing and keeps added options", () => {
+  const w = fakeGitHub();
+  bootstrap(w.gh);
+  const shape = (f) => [f.name, f.dataType, f.options?.map((o) => o.name)];
+  const repos = ["threadbase", "homebrew-threadbase", ...["agent-types", "ci-dashboard", "core", "electron", "intellij", "marketing", "menubar", "mobile", "multi-agent-orchestration", "relay", "scanner", "streamer", "ui", "vscode", "website"].map((r) => `threadbase-${r}`)];
+  assert.equal(repos.length, 17);
+  assert.deepEqual(w.db.projects[0].fields.slice(6).map(shape), [
+    ["Roadmap", "SINGLE_SELECT", ["Now", "Next", "Later"]],
+    ["Feature Stage", "SINGLE_SELECT", ["Idea", "Planned", "In Progress", "QA", "Pre-release", "Released", "Cancelled"]],
+    ["Priority", "SINGLE_SELECT", ["P0", "P1", "P2", "P3"]],
+    ["Repos", "MULTI_SELECT", repos],
+    ["Work Type", "MULTI_SELECT", ["bug", "enhancement", "documentation", "tech-debt", "question"]],
+    ["Tags", "MULTI_SELECT", ["ux", "provider", "security", "performance", "observability", "native", "platform", "e2e", "ci", "needs-triage", "ready-for-human", "ready-for-agent"]],
+  ]);
+
+  w.db.writes.length = 0;
+  assert.deepEqual(bootstrap(w.gh).created, []);
+  assert.deepEqual(w.db.writes, []);
+
+  // Someone added an option by hand and one of ours went missing: ours comes back, theirs and every id stay.
+  const tags = w.db.projects[0].fields.find((f) => f.name === "Tags");
+  tags.options = [...tags.options.filter((o) => o.name !== "ci"), { id: "MINE", name: "design", color: "BLUE", description: "mine" }];
+  const ids = Object.fromEntries(tags.options.map((o) => [o.name, o.id]));
+  assert.deepEqual(bootstrap(w.gh).created, ["options ci on Tags"]);
+  const after = w.db.projects[0].fields.find((f) => f.name === "Tags").options;
+  assert.equal(after.length, 13);
+  for (const [name, id] of Object.entries(ids)) assert.equal(after.find((o) => o.name === name).id, id, name);
+  w.db.writes.length = 0;
+  bootstrap(w.gh);
+  assert.deepEqual(w.db.writes, []);
 });

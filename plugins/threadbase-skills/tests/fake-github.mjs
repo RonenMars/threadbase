@@ -71,8 +71,9 @@ export function fakeGitHub() {
     updateProject: (id, input) => Object.assign(project(id), input),
     linkRepo: (id, repo) => project(id).repositories.push(`RonenMars/${repo}`),
     createField: (id, f) => project(id).fields.push(field(f)),
-    updateFieldOptions(fieldId, options) {
+    updateFieldOptions(fieldId, options, dataType) {
       const f = db.projects.flatMap((p) => p.fields).find((x) => x.id === fieldId);
+      if (dataType !== f.dataType) throw new Error(`fake: ${f.name} is ${f.dataType}, the update sent ${dataType}`);
       f.options = options.map((o) => ({ id: o.id ?? `O-${o.name}`, ...o }));
     },
     createView(number, v) {
