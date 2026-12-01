@@ -74,7 +74,7 @@ After merging and releasing, add `"release": { "squash": [{ "pr": 11, "sha": "â€
 
 | Command | Does |
 |---|---|
-| `bootstrap [--dry-run] [--rename]` | creates or completes the Project, fields, labels and views; prints manual steps. `--rename` gives a board with the old title the ThreadWave title, description and README, renames its earlier views and replaces view filters an earlier bootstrap generated (any other filter is reported and kept): a public change, so run it only when the user asks |
+| `bootstrap [--dry-run] [--rename]` | checks every field's name and type, then creates or completes the Project, fields, labels and views; prints manual steps. A field with another type or a name GitHub reserves stops it with nothing changed. `--rename` gives a board with an earlier title the ThreadWave title, replaces a description or README that is still exactly an earlier generated text (an edited one stays), renames its earlier views and replaces view filters an earlier bootstrap generated (any other filter is reported and kept): a public change, so run it only when the user asks |
 | `publish --spec S --log L [--stage X]` | creates or updates the batch issue and its card; repeating it changes nothing |
 | `pull --spec S --log L` | reads ticks, notes, `/qa` comments, dependencies and stage; prints `conflicts`, `warnings` and `next` |
 | `deps --spec S --log L [--apply] [--gate qa\|merge\|release]` | judges dependencies; `--apply` blocks or unblocks the card; `--gate` exits 3 while closed |

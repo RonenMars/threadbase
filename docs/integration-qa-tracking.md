@@ -1,6 +1,6 @@
 # ThreadWave tracking: integration and QA
 
-Mobile and Streamer ThreadWaves (integration batches) are tracked as GitHub issues on one GitHub Projects (v2) board, **Threadbase — ThreadWaves**, owned by `RonenMars` and linked to both repositories.
+Mobile and Streamer ThreadWaves (integration batches) are tracked as GitHub issues on one GitHub Projects (v2) board, **ThreadWave**, owned by `RonenMars` and linked to both repositories.
 What ThreadWave is, and what changed when it got that name, is in [`threadwave.md`](threadwave.md).
 A tester can read a checklist and record results away from the development machine, and an agent reads them back.
 
@@ -57,26 +57,28 @@ node $T bootstrap
 
 It creates what is missing and leaves the rest: the project, its description and readme when both are empty, the repository links, the `tb-qa` and `threadwave` labels, the fields and their options, and the views.
 Run it again at any time.
-It never deletes anything, and touches only a project with this title or the earlier one.
+It never deletes anything, and touches only a project with this title or an earlier one.
 A new project is private.
 
-It stops without guessing when two open projects carry either title, or when a field exists with another type.
+Before its first write it checks every field it needs: a field that exists with another type, or one named `Repo` or `Type` (names GitHub reserves), stops the run with nothing changed.
+It also stops without guessing when two open projects carry any of the titles.
 A view whose filter you changed is reported and left alone.
 
 ### A board made before ThreadWave
 
-A project titled **Threadbase — Integration & QA** is used as it is: no second project is created, and a plain run does not rename it.
+A project titled **Threadbase — ThreadWaves** or **Threadbase — Integration & QA** is used as it is: no second project is created, and a plain run does not rename it but warns.
 
 ```bash
 node $T bootstrap --dry-run --rename
 node $T bootstrap --rename
 ```
 
-`--rename` changes the title, and replaces the description and readme only where they are empty or still the earlier generated text.
+`--rename` changes the title, and replaces the description and the readme only while each is still exactly a text an earlier bootstrap wrote; a text you edited stays.
+On a board already titled ThreadWave, an earlier description or readme is reported by a plain run and replaced by `--rename`.
 It renames the earlier views, and replaces a view's filter only while it is still one an earlier bootstrap generated: the Upcoming Waves filter (earlier Release Preview), and the Wave Pipeline, Active Waves, Mobile Waves and Streamer Waves filters from before the wave-label filters.
 Any other filter is reported and left alone, and a second run changes nothing.
 `publish` no longer applies `user-facing`, so that earlier filter misses new records.
-It also does everything a plain run does, so it adds the new labels and the Active Waves view.
+It also does everything a plain run does, so it adds the new labels, fields and views.
 On a public Project all of it is public at once.
 
 It does not recolor the `QA Stage` options.
@@ -108,8 +110,16 @@ Expect to check these in the Project's web page:
 | Integration Run | text | the run id |
 | Build | text | the build key, `<sha7>-r<n>` |
 | QA Scope | single select | CI only, Device, Streamer, Paired |
+| Roadmap | single select | Now, Next, Later |
+| Feature Stage | single select | Idea, Planned, In Progress, QA, Pre-release, Released, Cancelled |
+| Priority | single select | P0, P1, P2, P3 |
+| Repos | multi select | `threadbase` and each `threadbase-*` repository, plus `homebrew-threadbase` |
+| Work Type | multi select | bug, enhancement, documentation, tech-debt, question |
+| Tags | multi select | ux, provider, security, performance, observability, native, platform, e2e, ci, needs-triage, ready-for-human, ready-for-agent |
 
-The repository is GitHub's own `Repository` field.
+The repository an issue lives in is GitHub's own `Repository` field; `Repos` names every repository the work touches.
+Roadmap, Feature Stage and Priority are single select because a board column needs one; Repos, Work Type and Tags are multi select.
+`bootstrap` adds a missing option and keeps the options you added and every option's id.
 
 | Stage | Means |
 |---|---|
@@ -135,10 +145,15 @@ The repository is GitHub's own `Repository` field.
 | Blocked Waves | table | `qa-stage:Blocked` |
 | Upcoming Waves | table | `label:"threadwave:preview" -qa-stage:Released,Cancelled` |
 | Wave History | table | `qa-stage:Merged,Released,Cancelled` |
+| Roadmap | board by Roadmap | `-no:roadmap` |
+| Features | board by Feature Stage | `-no:feature-stage` |
+| Backlog | table | `is:open no:roadmap -label:threadwave -label:tb-qa` |
+| Release | table | `feature-stage:Pre-release,Released` |
 
 The board also holds cards that are not waves, so the first four views select wave records by label.
 `label:threadwave,tb-qa` matches either label: records published before the `threadwave` label carry only `tb-qa`.
-These label filters have not been tried on a real board yet.
+Every view shows Title and Repos; the four planning views each show their own other fields.
+These label filters, and the `no:`, `-no:` and `feature-stage:` filters, have not been tried on a real board yet.
 
 ## Batch issue format
 
