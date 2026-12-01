@@ -155,6 +155,50 @@ The board also holds cards that are not waves, so the first four views select wa
 Every view shows Title and Repos; the four planning views each show their own other fields.
 These label filters, and the `no:`, `-no:` and `feature-stage:` filters, have not been tried on a real board yet.
 
+## Sync
+
+`sync` adds the open issues of the Threadbase repositories to the board as cards, so the planning views have something to show.
+
+```bash
+node $T sync                       # dry run: what it would add, hold and repair
+node $T sync --apply               # adds the cards
+node $T sync --rollback            # dry run: the cards it would archive
+node $T sync --rollback --apply    # archives the cards sync added
+```
+
+It reads the 17 repositories in `BOARD_REPOS` in `tb-qa.mjs`: `threadbase`, `homebrew-threadbase` and the `threadbase-*` repositories.
+A missing or archived one stops it before any issue is read, and an active owned repository with "threadbase" in its name that is not on the list is reported as a warning.
+A read that returns fewer issues and pull requests than GitHub counts stops it with nothing written.
+
+It skips pull requests, wave records (the `tb-qa` label, a `threadwave*` label, or the owner's tool marker), issues already on the board (matched by repository and number), and each `--exclude repo#N`.
+Closed issues are not read.
+
+It holds an issue until `--approve repo#N` when its title or body breaks a sensitive-content rule, when it carries the `security` label, or when someone other than the owner opened it.
+The dry run names a held issue by repository, number and rule only; its title and the matched text are never printed, even once it is approved.
+`--approve` on an issue that is not held, a wave record included, is ignored with a warning.
+
+| Card field | Set from |
+|---|---|
+| Repos | the issue's repository |
+| Priority | a P0, P1, P2 or P3 label; empty without one, and the issue is listed under `noPriority` |
+| Work Type, Tags | each label with an option of the same name |
+
+A label with no option is listed under `unmapped` and stays only on the issue.
+`sync` never sets Status or QA Stage, and never edits, labels or closes an issue.
+The board's "Item added to project" workflow may still set Status on a new card.
+
+`--apply` writes one change at a time, a second apart.
+A rate limit stops it and says how many writes were done; rerun the same command after the seconds it names.
+The journal, `~/.local/state/tb-qa/sync-journal.log` (`--journal` moves it, but never into a repository), holds each card's `repo#number`, card id and the time its add started, nothing else.
+A rerun adds nothing that is already on the board, and fills only the empty fields of a card whose earlier run stopped before its fields were set; a card added by hand, or finished, is not touched.
+A card added under two minutes ago and not listed yet is not added again, and a card `sync` added that was removed since is not added back.
+
+Expect extra cards: the board's "Auto-add sub-issues to project" workflow may add the sub-issues of each issue `sync` adds (on 2026-12-01, 7 open issues had sub-issues).
+Those cards come from GitHub, not `sync`, so they are not in the journal: they get no fields, and `--rollback` leaves them.
+
+`--rollback` archives only the cards the journal records that are still on the board, matched by card id, and deletes nothing.
+An archived card can be restored from the project's archived items; a later `sync` does not add it back.
+
 ## Batch issue format
 
 The title is `[TW-M12] Mobile — <title>`, or `[TW-S14] Dependency — <title>` for an availability record; the number is the issue's own.
@@ -297,6 +341,7 @@ A public Project additionally shows the board, views, filters, field values, des
 - A new issue can be missing from GitHub's list for several seconds. The two-minute guard relies on the run log; if the log is lost in that window, a duplicate can be made, and the next publish reports it.
 - With `--no-project`, a card moved by hand cannot be detected.
 - Dependency state changes only when the skill runs.
+- `sync` has run only against the in-memory GitHub. Adding the same issue twice returned the same card on a temporary project, but a rate limit and the sub-issues workflow's extra cards have not been seen on the real board.
 - `land-pr.sh` does not enforce dependencies.
 - The installed skill gets the tool only after this repository's change is merged and the plugin is updated. Repositories that mirror the shared skill get it when they move their pinned commit.
 
