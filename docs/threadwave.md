@@ -100,9 +100,9 @@ What changes for an earlier board or record:
 ## Limitations
 
 - `publish` creates wave and dependency issues only. Finding and run issues are made by hand, and the tool does not add them to the board.
-- `bootstrap` does not recolor existing stage options. It changes an existing view only with `--rename`: the earlier name, and the earlier generated preview filter.
+- `bootstrap` does not recolor existing stage options. It changes an existing view only with `--rename`: the earlier name, and a filter an earlier bootstrap generated.
 - A wave has no `TW` id until its issue exists, and its title shows `[TW]` for the moment between creating the issue and numbering it.
-- The `label:"threadwave:preview"` view filter has not been tried on a real board.
+- The `label:"threadwave:preview"` and `label:threadwave,tb-qa` view filters have not been tried on a real board.
 - Whether Codex and Cursor honor the alias's `disable-model-invocation` setting has not been checked.
 - "ThreadWave" has not been checked for trademark or name availability.
 - The limits in [`integration-qa-tracking.md`](integration-qa-tracking.md#limitations) still apply.

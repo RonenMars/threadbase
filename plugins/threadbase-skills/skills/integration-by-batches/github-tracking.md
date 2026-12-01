@@ -74,11 +74,11 @@ After merging and releasing, add `"release": { "squash": [{ "pr": 11, "sha": "â€
 
 | Command | Does |
 |---|---|
-| `bootstrap [--dry-run] [--rename]` | creates or completes the Project, fields, labels and views; prints manual steps. `--rename` gives a board with the old title the ThreadWave title, description and README, renames its earlier views and updates the earlier preview filter: a public change, so run it only when the user asks |
+| `bootstrap [--dry-run] [--rename]` | creates or completes the Project, fields, labels and views; prints manual steps. `--rename` gives a board with the old title the ThreadWave title, description and README, renames its earlier views and replaces view filters an earlier bootstrap generated (any other filter is reported and kept): a public change, so run it only when the user asks |
 | `publish --spec S --log L [--stage X]` | creates or updates the batch issue and its card; repeating it changes nothing |
 | `pull --spec S --log L` | reads ticks, notes, `/qa` comments, dependencies and stage; prints `conflicts`, `warnings` and `next` |
 | `deps --spec S --log L [--apply] [--gate qa\|merge\|release]` | judges dependencies; `--apply` blocks or unblocks the card; `--gate` exits 3 while closed |
-| `report [--run ID]` | batches by stage |
+| `report [--run ID]` | wave records by stage; other cards on the board are left out |
 | `check FILEâ€¦` | runs the sensitive-content rules on files |
 
 `publish` and `pull` print `wave`, `waveRun` and `revision`.
