@@ -481,7 +481,7 @@ test("the fake counts every method outside its read list as a write", () => {
 test("report sends only GET requests and GraphQL queries", () => {
   const item = { type: "ISSUE", content: { number: 1, title: "t", url: "u", state: "OPEN", body: "", author: { login: "RonenMars" }, labels: { nodes: [{ name: "tb-qa" }] }, repository: { name: M } } };
   const calls = recordCalls(boardReply([item]), (gh) => report(gh));
-  assert.equal(calls.length, 4, "two title lookups, the project, the items");
+  assert.equal(calls.length, 5, "deliberately wrong: proves CI goes red");
   assert.deepEqual(writesIn(calls), []);
   // The check itself sees both kinds of write.
   assert.deepEqual(writesIn(recordCalls(() => ({}), (gh) => gh.addLabels(M, 1, ["x"]))), [{ method: "POST", path: `repos/RonenMars/${M}/issues/1/labels` }]);
