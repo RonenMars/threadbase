@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { REPOS } from "../skills/integration-by-batches/qa-body.mjs";
 import { FIELDS, PROJECT_TITLE, main } from "../skills/integration-by-batches/tb-qa.mjs";
-import { recordCalls, writesIn } from "./fixtures.mjs";
+import { M, S, fails, recordCalls, world, writesIn } from "./fixtures.mjs";
 
 // ---------- raw GitHub replies for the real client ----------
 
@@ -45,4 +46,88 @@ test("a sync dry run through the real client sends only GET requests and no muta
   const issueReads = calls.filter((c) => /^repos\/RonenMars\/[^/]+\/issues\?state=open/.test(c.path ?? ""));
   assert.equal(new Set(issueReads.map((c) => c.path.split("/")[2])).size, 17);
   assert.ok(calls.some((c) => /items\(first/.test(c.query ?? "")));
+});
+
+// ---------- fake board ----------
+
+/** An open issue in the fake; `pr: true` makes it a pull request. */
+function issue(w, repo, number, extra = {}) {
+  const i = { repo, number, id: number, nodeId: `I_${repo}_${number}`, title: `Issue ${number}`, body: "", labels: ["P2", "bug"], state: "open", author: "RonenMars", url: "", ...extra };
+  w.db.issues.push(i);
+  return i;
+}
+/** Puts an issue on the board without counting as a write. */
+const card = (w, i) => w.db.items.push({ id: `PVTI_${i.repo}_${i.number}`, projectId: w.db.projects[0].id, contentId: i.nodeId, values: {} });
+const run = (w, ...args) => {
+  w.db.writes.length = 0;
+  return main(["sync", ...args], w.gh);
+};
+const refs = (list) => list.map((a) => a.issue);
+
+// ---------- 2 what sync would add ----------
+
+test("sync lists open issues not yet on the board and skips pull requests, wave records, carded and excluded issues", () => {
+  const w = world();
+  issue(w, M, 1);
+  issue(w, M, 2, { pr: true });
+  issue(w, M, 3, { labels: ["tb-qa"] });
+  issue(w, M, 4, { labels: ["threadwave:run"] });
+  issue(w, M, 5, { labels: [], body: "<!-- tb-qa:repo=threadbase-mobile;run=r1;batch=B1 -->" });
+  issue(w, M, 6, { state: "closed" });
+  for (const n of [1646, 1647, 1648]) card(w, issue(w, M, n, { labels: [] }));
+  issue(w, S, 7);
+  issue(w, S, 8);
+  issue(w, "threadbase-website", 9);
+  const r = run(w, "--exclude", `${S}#7`);
+  assert.equal(r.dryRun, true);
+  assert.deepEqual(refs(r.add), [`${M}#1`, `${S}#8`, "threadbase-website#9"]);
+  assert.deepEqual(r.counts[M], { issues: 7, pulls: 1, waves: 3, carded: 3, excluded: 0, add: 1 });
+  assert.deepEqual(r.counts[S], { issues: 2, pulls: 0, waves: 0, carded: 0, excluded: 1, add: 1 });
+  assert.deepEqual(w.db.writes, []);
+});
+
+test("sync reads its own 17 repositories and leaves REPOS as mobile and streamer", () => {
+  const w = world();
+  const r = run(w);
+  assert.equal(Object.keys(r.counts).length, 17);
+  assert.ok(["threadbase", "homebrew-threadbase", "threadbase-website", M, S].every((repo) => repo in r.counts));
+  assert.ok(!Object.keys(r.counts).some((repo) => /zipzip/i.test(repo)));
+  assert.deepEqual(REPOS, [M, S]);
+});
+
+test("sync stops before reading any issue when a repository is missing or archived", () => {
+  for (const [meta, pattern] of [[null, /threadbase-relay is missing/], [{ archived: true }, /threadbase-relay is archived/]]) {
+    const w = world();
+    w.db.repoMeta.set("threadbase-relay", meta);
+    w.db.fail.set("listOpenIssues", new Error("read issues before checking every repository"));
+    fails(() => run(w), 1, pattern);
+  }
+});
+
+test("a short read stops sync with nothing written", () => {
+  const w = world();
+  issue(w, S, 1);
+  w.db.repoMeta.set(S, { openIssues: 2 });
+  fails(() => run(w), 1, /threadbase-streamer: read 1 open issues and pull requests, GitHub counts 2/);
+  assert.deepEqual(w.db.writes, []);
+});
+
+test("sync warns about an active owned threadbase repository it does not read", () => {
+  const w = world();
+  w.db.ownedRepos = [{ name: "threadbase-new", archived: false }, { name: "threadbase-cli", archived: true }, { name: "ZipZip", archived: false }, { name: M, archived: false }];
+  assert.deepEqual(run(w).warnings, ['threadbase-new has "threadbase" in its name but is not on sync\'s list; its issues are not read']);
+});
+
+test("sync reads every page of open issues through the real client", () => {
+  const many = Array.from({ length: 150 }, (_, k) => rawIssue(k + 1));
+  const reply = (call) => {
+    const m = /^repos\/RonenMars\/threadbase-mobile(\/issues)?/.exec(call.path ?? "");
+    if (!m) return syncReply(call);
+    if (!m[1]) return { name: M, archived: false, open_issues_count: 150 };
+    return /[?&]page=1(&|$)/.test(call.path) ? many.slice(0, 100) : /[?&]page=2(&|$)/.test(call.path) ? many.slice(100) : [];
+  };
+  let r;
+  const calls = recordCalls(reply, (gh) => (r = main(["sync"], gh)));
+  assert.equal(r.counts[M].add, 150);
+  assert.deepEqual(calls.filter((c) => c.path?.startsWith(`repos/RonenMars/${M}/issues`)).map((c) => c.path), [1, 2].map((p) => `repos/RonenMars/${M}/issues?state=open&per_page=100&page=${p}`));
 });

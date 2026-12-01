@@ -723,6 +723,55 @@ export function report(gh, { run, project: useProject = true } = {}) {
   return { run: run ?? "all", total: items.length, byStage };
 }
 
+// ---------- sync ----------
+
+const ref = (i) => `${i.repo}#${i.number}`;
+
+/** Every open issue of the BOARD_REPOS; fails before writing anything if a repository is gone or a read comes back short. */
+function readOpenIssues(gh, warnings) {
+  const metas = BOARD_REPOS.map((repo) => {
+    const meta = gh.getRepo(repo);
+    if (!meta) throw new QaError(`repository ${gh.owner}/${repo} is missing; nothing written`, 1);
+    if (meta.archived) throw new QaError(`repository ${gh.owner}/${repo} is archived; nothing written`, 1);
+    return meta;
+  });
+  for (const r of gh.listRepos()) {
+    if (/threadbase/i.test(r.name) && !r.archived && !BOARD_REPOS.includes(r.name)) warnings.push(`${r.name} has "threadbase" in its name but is not on sync's list; its issues are not read`);
+  }
+  return BOARD_REPOS.map((repo, k) => {
+    const expected = metas[k].openIssues;
+    const open = gh.listOpenIssues(repo);
+    if (open.length !== expected) throw new QaError(`${repo}: read ${open.length} open issues and pull requests, GitHub counts ${expected}; nothing written. Rerun.`, 1);
+    return [repo, open];
+  });
+}
+
+/** Adds open Threadbase issues to the board as cards. A dry run unless `apply`. */
+export function sync(gh, { exclude = [] } = {}) {
+  const warnings = [];
+  const project = loadProject(gh);
+  const carded = new Set(gh.listItems(project.id).items.map(ref));
+  const counts = {};
+  const add = [];
+  for (const [repo, open] of readOpenIssues(gh, warnings)) {
+    const c = (counts[repo] = { issues: 0, pulls: 0, waves: 0, carded: 0, excluded: 0, add: 0 });
+    for (const i of open) {
+      if (i.pr) c.pulls += 1;
+      else {
+        c.issues += 1;
+        if (isWaveRecord(gh, i)) c.waves += 1;
+        else if (carded.has(ref(i))) c.carded += 1;
+        else if (exclude.includes(ref(i))) c.excluded += 1;
+        else {
+          c.add += 1;
+          add.push(i);
+        }
+      }
+    }
+  }
+  return { dryRun: true, project: project.title, counts, add: add.map((i) => ({ issue: ref(i), title: i.title })), warnings };
+}
+
 // ---------- CLI ----------
 
 const USAGE = `usage: node tb-qa.mjs <command>
@@ -732,6 +781,7 @@ const USAGE = `usage: node tb-qa.mjs <command>
   pull    --spec <batch.json> --log <run-log.md> [--no-project]
   deps    --spec <batch.json> [--log <run-log.md>] [--gate qa|merge|release] [--apply]
   report  [--run <id>] [--no-project]
+  sync    [--exclude <repo#N>]...
   check   <file>...
 exit: 0 ok, 1 error, 2 usage or spec, 3 gate or guard closed, 4 permission, 5 conflict, 6 sensitive content`;
 
@@ -751,6 +801,7 @@ export function main(argv, gh = createClient()) {
       rename: { type: "boolean" },
       "keep-remote": { type: "string", multiple: true },
       overwrite: { type: "string", multiple: true },
+      exclude: { type: "string", multiple: true },
     },
   });
   const [command, ...files] = positionals;
@@ -767,6 +818,7 @@ export function main(argv, gh = createClient()) {
   if (command === "pull") return pull(gh, spec(), common);
   if (command === "deps") return dependencies(gh, spec(), { ...common, gate: v.gate, apply: v.apply });
   if (command === "report") return report(gh, { run: v.run, ...common });
+  if (command === "sync") return sync(gh, { exclude: v.exclude });
   if (command === "check" && files.length) {
     assertPublishable(Object.fromEntries(files.map((f) => [f, readFileSync(f, "utf8")])));
     return { clean: files };
