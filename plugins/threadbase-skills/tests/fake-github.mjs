@@ -3,6 +3,8 @@ export function fakeGitHub() {
   const db = {
     issues: [], comments: new Map(), edges: [], pulls: new Map(), releases: new Map(), history: new Set(),
     projects: [], items: [], labels: new Set(), writes: [], fail: new Map(),
+    // Repositories exist and are active unless set here: null = missing, or fields to override.
+    repoMeta: new Map(), ownedRepos: [],
   };
   let seq = 100;
   const next = () => (seq += 1);
@@ -37,6 +39,14 @@ export function fakeGitHub() {
       return copy(find(repo, n));
     },
     addLabels: (repo, n, labels) => find(repo, n).labels.push(...labels),
+    getRepo(repo) {
+      const meta = db.repoMeta.get(repo);
+      if (meta === null) return null;
+      return { name: repo, archived: false, openIssues: db.issues.filter((i) => i.repo === repo && i.state === "open").length, ...meta };
+    },
+    listRepos: () => copy(db.ownedRepos),
+    // An issue with `pr: true` stands for an open pull request, which the issues list also returns.
+    listOpenIssues: (repo) => copy(db.issues.filter((i) => i.repo === repo && i.state === "open").map((i) => ({ ...i, pr: Boolean(i.pr) }))),
     hasLabel: (repo, name) => db.labels.has(`${repo}:${name}`),
     ensureLabel(repo, name) {
       const had = db.labels.has(`${repo}:${name}`);
@@ -87,6 +97,7 @@ export function fakeGitHub() {
       if (!item) db.items.push((item = { id: `PVTI_${next()}`, projectId, contentId, values: {} }));
       return item.id;
     },
+    archiveItem: (projectId, itemId) => (db.items.find((i) => i.projectId === projectId && i.id === itemId).archived = true),
     getItem(projectId, nodeId) {
       const item = db.items.find((i) => i.projectId === projectId && i.contentId === nodeId);
       return item ? { itemId: item.id, stage: item.values["QA Stage"] ?? null } : null;
@@ -100,7 +111,7 @@ export function fakeGitHub() {
     listItems(projectId) {
       const items = [];
       const skipped = {};
-      for (const i of db.items.filter((x) => x.projectId === projectId)) {
+      for (const i of db.items.filter((x) => x.projectId === projectId && !x.archived)) {
         const type = i.type ?? "ISSUE";
         if (type !== "ISSUE") {
           skipped[type] = (skipped[type] ?? 0) + 1;
@@ -108,9 +119,9 @@ export function fakeGitHub() {
         }
         const issue = db.issues.find((x) => x.nodeId === i.contentId);
         items.push({
-          type, repo: issue.repo, number: issue.number, title: issue.title, url: issue.url, body: issue.body, author: issue.author, labels: [...issue.labels],
+          id: i.id, type, repo: issue.repo, number: issue.number, title: issue.title, url: issue.url, body: issue.body, author: issue.author, labels: [...issue.labels],
           stage: i.values["QA Stage"] ?? "", run: i.values["Integration Run"] ?? "", build: i.values.Build ?? "", scope: i.values["QA Scope"] ?? "",
-          repos: i.values.Repos ?? [], workType: i.values["Work Type"] ?? [], tags: i.values.Tags ?? [],
+          priority: i.values.Priority ?? "", repos: i.values.Repos ?? [], workType: i.values["Work Type"] ?? [], tags: i.values.Tags ?? [],
         });
       }
       return copy({ items, skipped });

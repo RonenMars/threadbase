@@ -87,6 +87,14 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
     owner,
     login: () => rest("GET", "user").login,
 
+    // ----- repositories -----
+    getRepo(repo) {
+      const r = maybe(repoPath(repo));
+      // open_issues_count includes open pull requests, which the issues list also returns.
+      return r && { name: r.name, archived: r.archived, openIssues: r.open_issues_count };
+    },
+    listRepos: () => pages(`users/${owner}/repos?type=owner`).map((r) => ({ name: r.name, archived: r.archived })),
+
     // ----- issues -----
     getIssue: (repo, n) => toIssue(repo, rest("GET", `${repoPath(repo)}/issues/${n}`)),
     // The list can trail a create by a few seconds; publish guards retries with a log line.
@@ -94,6 +102,7 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
       pages(`${repoPath(repo)}/issues?labels=tb-qa&state=all&creator=${owner}`)
         .filter((i) => !i.pull_request)
         .map((i) => toIssue(repo, i)),
+    listOpenIssues: (repo) => pages(`${repoPath(repo)}/issues?state=open`).map((i) => ({ ...toIssue(repo, i), pr: Boolean(i.pull_request) })),
     createIssue: (repo, { title, body, labels }) => toIssue(repo, rest("POST", `${repoPath(repo)}/issues`, { title, body, labels })),
     updateIssue: (repo, n, patch) => toIssue(repo, rest("PATCH", `${repoPath(repo)}/issues/${n}`, patch)),
     addLabels: (repo, n, labels) => rest("POST", `${repoPath(repo)}/issues/${n}/labels`, { labels }),
@@ -198,6 +207,8 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
     addItem: (projectId, contentId) =>
       gql(`mutation($projectId:ID!,$contentId:ID!){ addProjectV2ItemById(input:{projectId:$projectId,contentId:$contentId}){ item{ id } } }`, { projectId, contentId })
         .addProjectV2ItemById.item.id,
+    archiveItem: (projectId, itemId) =>
+      gql(`mutation($projectId:ID!,$itemId:ID!){ archiveProjectV2Item(input:{projectId:$projectId,itemId:$itemId}){ item{ id } } }`, { projectId, itemId }),
     getItem(projectId, issueNodeId) {
       const nodes = gql(
         `query($id:ID!){ node(id:$id){ ... on Issue { projectItems(first:50,includeArchived:true){ nodes{ id project{ id }
@@ -223,9 +234,9 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
         // ponytail: an issue's first 100 labels only; no issue here comes near that.
         const page = gql(
           `query($id:ID!,$after:String){ node(id:$id){ ... on ProjectV2 { items(first:100,after:$after){ pageInfo{ hasNextPage endCursor }
-            nodes{ type content{ ... on Issue { number title url state body author{ login } labels(first:100){ nodes{ name } } repository{ name } } }
+            nodes{ id type content{ ... on Issue { number title url state body author{ login } labels(first:100){ nodes{ name } } repository{ name } } }
               stage: ${text("QA Stage")} run: ${text("Integration Run")} build: ${text("Build")} scope: ${text("QA Scope")}
-              repos: ${text("Repos")} workType: ${text("Work Type")} tags: ${text("Tags")} } } } } }`,
+              priority: ${text("Priority")} repos: ${text("Repos")} workType: ${text("Work Type")} tags: ${text("Tags")} } } } } }`,
           { id: projectId, after },
         ).node.items;
         for (const n of page.nodes) {
@@ -238,9 +249,9 @@ export function createClient({ owner = "RonenMars", exec = ghExec } = {}) {
           const v = (f) => f?.name ?? f?.text ?? "";
           const names = (f) => f?.options?.map((o) => o.name) ?? [];
           items.push({
-            type: n.type, repo: c.repository.name, number: c.number, title: c.title, url: c.url, body: c.body ?? "", author: c.author?.login,
+            id: n.id, type: n.type, repo: c.repository.name, number: c.number, title: c.title, url: c.url, body: c.body ?? "", author: c.author?.login,
             labels: c.labels.nodes.map((l) => l.name), stage: v(n.stage), run: v(n.run), build: v(n.build), scope: v(n.scope),
-            repos: names(n.repos), workType: names(n.workType), tags: names(n.tags),
+            priority: v(n.priority), repos: names(n.repos), workType: names(n.workType), tags: names(n.tags),
           });
         }
         after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;

@@ -59,6 +59,7 @@ Open a separate finding or run issue only when the user asks for one: write the 
 
 `publish` sets `threadwave`, the repo label (`threadwave:mobile` or `threadwave:streamer`), and where they apply `threadwave:cross-repo`, `threadwave:dependency` and `threadwave:preview`.
 `tb-qa` stays on every record, because the tool finds records by it.
+Cards that `tb-qa.mjs sync` adds are ordinary issues, not wave records: it sets no QA Stage and adds no label.
 
 Status lives only in the Project's `QA Stage` field, with its plain names: Queued, Building, Blocked, Ready for QA, In QA, Needs Fix, Validated, Landing, Merged, Released, Cancelled.
 
