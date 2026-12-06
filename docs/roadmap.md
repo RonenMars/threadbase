@@ -29,8 +29,8 @@ This page keeps the ecosystem-level picture and the reasoning behind it, not a s
 ## Longer-term ideas
 
 - richer provider adapters ([streamer#535](https://github.com/RonenMars/threadbase-streamer/issues/535), [streamer#1203](https://github.com/RonenMars/threadbase-streamer/issues/1203), [streamer#1052](https://github.com/RonenMars/threadbase-streamer/issues/1052)),
-- better session replay,
+- better session replay ([#37](https://github.com/RonenMars/threadbase/issues/37)),
 - optional sync and team workflows (sync: [mobile#617](https://github.com/RonenMars/threadbase-mobile/issues/617); team: [#25](https://github.com/RonenMars/threadbase/issues/25)),
-- orchestration dashboards.
+- orchestration dashboards ([#38](https://github.com/RonenMars/threadbase/issues/38)).
 
 Future features should be explicitly marked as roadmap or experimental rather than current functionality.
