@@ -12,6 +12,12 @@ Adopted 2026-08-10, generalising the scheme `threadbase-mobile` and `threadbase-
 
 ---
 
+## Where open work lives
+
+GitHub issues are the worklist: new work starts as an issue in the repo it belongs to.
+Status, priority and roadmap stage live on the [ThreadWave board](https://github.com/users/RonenMars/projects/2), which holds the issues from every component repo.
+Planning docs carry design and reasoning, never status, and are not a worklist; an entry in one links to its issue.
+
 ## The shape of an issue
 
 ```
