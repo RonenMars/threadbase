@@ -45,6 +45,7 @@ This is an **umbrella repository**, not an implementation monorepo. Component ap
 | `docs/feature-comparison.md` | Cross-platform feature matrix |
 | `docs/provider-research.md` | Milestone 2 provider architecture plan |
 | `docs/marketing/article-writing-guide.md` | Guide for writing about Threadbase |
+| [threadbase-marketing `CLAUDE.md`, "Editorial images: export at 2x"](https://github.com/RonenMars/threadbase-marketing/blob/main/CLAUDE.md#editorial-images-export-at-2x) | Required sizes and formats for article header and cover images (2x: 3200×1800 for a 16:9 hero) |
 | `archive/2026-07-pre-umbrella-refresh/IMPLEMENTATION-GUIDELINES.md` | Archived developer workflow notes |
 
 ## Conventions
