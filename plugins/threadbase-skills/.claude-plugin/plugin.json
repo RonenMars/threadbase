@@ -1,6 +1,6 @@
 {
   "name": "threadbase-skills",
-  "description": "Repo-neutral skills shared by the Threadbase repositories: add-provider and ThreadWave (integration-by-batches).",
+  "description": "Repo-neutral skills shared by the Threadbase repositories: add-provider, ThreadWave (integration-by-batches) and web-test-multi-agent.",
   "author": {
     "name": "Ronen Mars",
     "url": "https://github.com/RonenMars"
