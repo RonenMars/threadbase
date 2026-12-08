@@ -76,7 +76,7 @@ Architecture, roadmap and the full repository map: [`docs/`](docs/README.md). Co
 
 ## Shared agent skills
 
-The skills that more than one Threadbase repository needs live here, in the `threadbase-skills` plugin: `add-provider` and `integration-by-batches`.
+The skills that more than one Threadbase repository needs live here, in the `threadbase-skills` plugin: `add-provider`, `integration-by-batches` and `web-test-multi-agent` (a browser test of a change, with the streamer in multi-agent mode and the mobile web build).
 `integration-by-batches` is [ThreadWave](docs/threadwave.md), Threadbase's integration and validation method: sequential integration, coordinated validation.
 `threadwave` is its alias.
 They hold only the repo-neutral rules. Repo-specific paths, scripts and steps stay in each repo's own thin skill.
@@ -88,7 +88,7 @@ Install once per machine:
 /plugin install threadbase-skills@threadbase
 ```
 
-Then call them as `threadbase-skills:add-provider` and `threadbase-skills:integration-by-batches`. `/plugin update` picks up changes.
+Then call them as `threadbase-skills:add-provider`, `threadbase-skills:integration-by-batches` and `threadbase-skills:web-test-multi-agent`. `/plugin update` picks up changes.
 
 Codex and Cursor do not read Claude Code plugins, so a sibling repo mirrors the skills into `.agents/skills/` and checks the mirror for drift:
 

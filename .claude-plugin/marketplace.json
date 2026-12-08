@@ -10,7 +10,7 @@
     {
       "name": "threadbase-skills",
       "source": "./plugins/threadbase-skills",
-      "description": "Repo-neutral skills shared by the Threadbase repositories: add-provider and ThreadWave (integration-by-batches).",
+      "description": "Repo-neutral skills shared by the Threadbase repositories: add-provider, ThreadWave (integration-by-batches) and web-test-multi-agent.",
       "category": "development"
     }
   ]
