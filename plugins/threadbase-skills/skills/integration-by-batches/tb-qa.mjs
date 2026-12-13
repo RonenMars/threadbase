@@ -833,12 +833,47 @@ function rollbackSync(gh, { apply, journal, sleep }) {
   return result;
 }
 
-/** Adds open Threadbase issues to the board as cards. A dry run unless `apply`. */
-export function sync(gh, { exclude = [], approve = [], apply = false, rollback = false, journal = SYNC_JOURNAL, sleep = sleepFor, now = new Date().toISOString() } = {}) {
+/** Why an open wave's QA Stage is behind its own pull requests, or null. Publish still decides whether the stage may move. */
+function staleStage(gh, item, latestTag) {
+  if (["Released", "Cancelled"].includes(item.stage)) return null;
+  // publish writes one "- #N" line per own pull request; the other repository's carry its name.
+  const prs = [...(getSection(item.body, "overview") ?? "").matchAll(/^- #(\d+)\b/gm)].map((m) => gh.getPull(item.repo, Number(m[1])));
+  if (!prs.length || !prs.every((p) => p.merged)) return null;
+  if (item.stage !== "Merged") return `QA Stage is "${item.stage}" but every own pull request is merged`;
+  const tag = latestTag(item.repo);
+  return tag && prs.every((p) => gh.contains(item.repo, p.mergeCommitSha, tag)) ? `QA Stage is "Merged" but release ${tag} contains every own pull request` : null;
+}
+
+/** Where the board and the issues disagree. Reads only; a held issue is listed apart, since staying off the board is its right state. */
+function checkBoard(gh, { items, offBoard, plan }) {
+  const tags = new Map();
+  const latestTag = (repo) => {
+    if (!tags.has(repo)) tags.set(repo, gh.getLatestRelease(repo)?.tag_name);
+    return tags.get(repo);
+  };
+  const drift = [
+    ...plan.add.map(({ issue }) => ({ issue, problem: "open but not on the board" })),
+    ...offBoard.map((issue) => ({ issue, problem: "open wave record but not on the board" })),
+    ...plan.repair.map((issue) => ({ issue, problem: "sync added its card but did not finish its fields" })),
+  ];
+  for (const i of items) {
+    const open = i.state === "open";
+    if (open === (i.status === "Done")) drift.push({ issue: ref(i), problem: `issue is ${i.state} but Status is "${i.status || "(empty)"}"` });
+    const stale = open && isWaveRecord(gh, i) && staleStage(gh, i, latestTag);
+    if (stale) drift.push({ issue: ref(i), problem: stale });
+  }
+  return { project: plan.project, cards: items.length, drift, held: plan.held, warnings: plan.warnings };
+}
+
+/** Adds open Threadbase issues to the board as cards. A dry run unless `apply`; `check` only reports where board and issues disagree. */
+export function sync(gh, { exclude = [], approve = [], apply = false, check = false, rollback = false, journal = SYNC_JOURNAL, sleep = sleepFor, now = new Date().toISOString() } = {}) {
+  if (check && (apply || rollback)) throw new QaError("--check only reads; it cannot run with --apply or --rollback", 2);
   if (rollback) return rollbackSync(gh, { apply, journal, sleep });
   const warnings = [];
   const project = loadProject(gh);
-  const carded = new Map(gh.listItems(project.id).items.map((item) => [ref(item), item]));
+  const { items } = gh.listItems(project.id);
+  const carded = new Map(items.map((item) => [ref(item), item]));
+  const offBoard = [];
   const journaled = readJournal(journal);
   const repair = [];
   const counts = {};
@@ -850,8 +885,10 @@ export function sync(gh, { exclude = [], approve = [], apply = false, rollback =
       if (i.pr) c.pulls += 1;
       else {
         c.issues += 1;
-        if (isWaveRecord(gh, i)) c.waves += 1;
-        else if (carded.has(ref(i))) {
+        if (isWaveRecord(gh, i)) {
+          c.waves += 1;
+          if (!carded.has(ref(i)) && !exclude.includes(ref(i))) offBoard.push(ref(i));
+        } else if (carded.has(ref(i))) {
           c.carded += 1;
           // Only a card this tool added and has not finished: a card added by hand, or finished, is never touched.
           const j = journaled.get(ref(i));
@@ -887,6 +924,7 @@ export function sync(gh, { exclude = [], approve = [], apply = false, rollback =
     add: add.map((i) => ({ issue: ref(i), ...(i.rules.length ? { approved: true } : { title: i.title }), fields: i.fields })),
     repair: repair.map(ref), held, unmapped, noPriority: add.filter((i) => !i.fields.Priority).map(ref), warnings,
   };
+  if (check) return checkBoard(gh, { items, offBoard, plan: result });
   if (!apply) return result;
 
   if (insideRepo(journal)) throw new QaError(`the journal ${journal} is inside a git repository; keep it outside every repository`, 2);
@@ -927,9 +965,10 @@ const USAGE = `usage: node tb-qa.mjs <command>
   deps    --spec <batch.json> [--log <run-log.md>] [--gate qa|merge|release] [--apply]
   report  [--run <id>] [--no-project]
   sync    [--exclude <repo#N>]... [--approve <repo#N>]... [--journal <path>] [--apply]
+          --check [--exclude <repo#N>]...
           --rollback [--journal <path>] [--apply]
   check   <file>...
-exit: 0 ok, 1 error, 2 usage or spec, 3 gate or guard closed, 4 permission, 5 conflict, 6 sensitive content`;
+exit: 0 ok, 1 error, 2 usage or spec, 3 gate or guard closed or drift found, 4 permission, 5 conflict, 6 sensitive content`;
 
 export function main(argv, gh = createClient()) {
   const { values: v, positionals } = parseArgs({
@@ -950,6 +989,7 @@ export function main(argv, gh = createClient()) {
       exclude: { type: "string", multiple: true },
       approve: { type: "string", multiple: true },
       journal: { type: "string" },
+      check: { type: "boolean" },
       rollback: { type: "boolean" },
     },
   });
@@ -967,7 +1007,7 @@ export function main(argv, gh = createClient()) {
   if (command === "pull") return pull(gh, spec(), common);
   if (command === "deps") return dependencies(gh, spec(), { ...common, gate: v.gate, apply: v.apply });
   if (command === "report") return report(gh, { run: v.run, ...common });
-  if (command === "sync") return sync(gh, { exclude: v.exclude, approve: v.approve, apply: v.apply, rollback: v.rollback, journal: v.journal ?? SYNC_JOURNAL });
+  if (command === "sync") return sync(gh, { exclude: v.exclude, approve: v.approve, apply: v.apply, check: v.check, rollback: v.rollback, journal: v.journal ?? SYNC_JOURNAL });
   if (command === "check" && files.length) {
     assertPublishable(Object.fromEntries(files.map((f) => [f, readFileSync(f, "utf8")])));
     return { clean: files };
@@ -977,7 +1017,9 @@ export function main(argv, gh = createClient()) {
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    console.log(JSON.stringify(main(process.argv.slice(2)), null, 2));
+    const result = main(process.argv.slice(2));
+    console.log(JSON.stringify(result, null, 2));
+    if (result.drift?.length) process.exitCode = 3;
   } catch (e) {
     console.error(e instanceof QaError ? e.message : (e.stack ?? e.message));
     process.exit(e.code && Number.isInteger(e.code) ? e.code : 1);

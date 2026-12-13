@@ -71,6 +71,7 @@ export function fakeGitHub() {
     },
     contains: (repo, base, head) => db.history.has(`${repo}:${base}:${head}`),
     getRelease: (repo, tag) => db.releases.get(`${repo}:${tag}`) ?? null,
+    getLatestRelease: (repo) => db.releases.get(`${repo}:latest`) ?? null,
     findProjects: (title) => copy(db.projects.filter((p) => p.title === title)),
     createProject(title) {
       const p = { id: `P${next()}`, number: db.projects.length + 1, title, url: "https://github.com/users/RonenMars/projects/1", public: false, shortDescription: null, readme: null, fields: [field({ name: "Title", dataType: "TITLE" }), field({ name: "Repository", dataType: "REPOSITORY" })], repositories: [], views: [] };
@@ -119,7 +120,7 @@ export function fakeGitHub() {
         }
         const issue = db.issues.find((x) => x.nodeId === i.contentId);
         items.push({
-          id: i.id, type, repo: issue.repo, number: issue.number, title: issue.title, url: issue.url, body: issue.body, author: issue.author, labels: [...issue.labels],
+          id: i.id, type, repo: issue.repo, number: issue.number, state: issue.state, status: i.values.Status ?? "", title: issue.title, url: issue.url, body: issue.body, author: issue.author, labels: [...issue.labels],
           stage: i.values["QA Stage"] ?? "", run: i.values["Integration Run"] ?? "", build: i.values.Build ?? "", scope: i.values["QA Scope"] ?? "",
           priority: i.values.Priority ?? "", repos: i.values.Repos ?? [], workType: i.values["Work Type"] ?? [], tags: i.values.Tags ?? [],
         });

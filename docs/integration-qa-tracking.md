@@ -162,6 +162,7 @@ These label filters, and the `no:`, `-no:` and `feature-stage:` filters, have no
 ```bash
 node $T sync                       # dry run: what it would add, hold and repair
 node $T sync --apply               # adds the cards
+node $T sync --check               # read-only: where the board and the issues disagree
 node $T sync --rollback            # dry run: the cards it would archive
 node $T sync --rollback --apply    # archives the cards sync added
 ```
@@ -171,7 +172,7 @@ A missing or archived one stops it before any issue is read, and an active owned
 A read that returns fewer issues and pull requests than GitHub counts stops it with nothing written.
 
 It skips pull requests, wave records (the `tb-qa` label, a `threadwave*` label, or the owner's tool marker), issues already on the board (matched by repository and number), and each `--exclude repo#N`.
-Closed issues are not read.
+Closed issues are not read, except by `--check` for those that already have a card.
 
 It holds an issue until `--approve repo#N` when its title or body breaks a sensitive-content rule, when it carries the `security` label, or when someone other than the owner opened it.
 The dry run names a held issue by repository, number and rule only; its title and the matched text are never printed, even once it is approved.
@@ -198,6 +199,18 @@ Those cards come from GitHub, not `sync`, so they are not in the journal: they g
 
 `--rollback` archives only the cards the journal records that are still on the board, matched by card id, and deletes nothing.
 An archived card can be restored from the project's archived items; a later `sync` does not add it back.
+
+`--check` only reads, and exits 3 when its `drift` list is not empty. It reports:
+
+- an open issue or wave record with no card, and a card `sync` added but did not finish
+- an open issue whose Status is Done, and a closed one whose Status is not
+- an open wave whose own pull requests are all merged but whose QA Stage is before Merged
+- an open wave at Merged when the repository's latest release contains every one of its merges
+
+Held issues are listed under `held` and are not drift; `--exclude repo#N` leaves out an open issue that should have no card.
+It does not look for open issues that the code already solves.
+It repairs nothing: `sync --apply` adds cards, `publish --stage` moves a wave, and Status is changed on the board.
+The board's "Item closed" workflow sets Status to Done, so a reopened issue keeps Done unless the project's "Item reopened" workflow is on.
 
 ## Batch issue format
 
