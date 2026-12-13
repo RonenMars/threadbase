@@ -369,3 +369,125 @@ test("rollback sends GitHub the archive mutation, never a delete", () => {
   assert.match(writes[0].query, /archiveProjectV2Item\(input:\{projectId:\$projectId,itemId:\$itemId\}\)/);
   assert.ok(!calls.some((c) => /delete/i.test(c.query ?? c.path ?? "")));
 });
+
+// ---------- check ----------
+
+const check = (w, ...args) => run(w, "--check", ...args);
+const setCard = (w, i, values) => {
+  card(w, i);
+  w.db.items.at(-1).values = values;
+};
+const wave = (w, repo, number, stage, prs, extra = {}) => {
+  const body = `<!-- tb-qa:begin overview -->\n## Pull requests\n\n${prs.map((p) => `- ${p}`).join("\n")}\n<!-- tb-qa:end overview -->\n- #999 outside the overview`;
+  const i = issue(w, repo, number, { labels: ["tb-qa"], body, ...extra });
+  setCard(w, i, { "QA Stage": stage, Status: "Todo" });
+  return i;
+};
+
+test("sync --check through the real client reads each card's issue state and Status, and sends no write", () => {
+  const reply = (call) => {
+    const out = syncReply(call);
+    const card = out.data?.node?.items?.nodes[0];
+    if (card && /status: fieldValueByName\(name:"Status"\)/.test(call.query)) card.status = { name: "Done" };
+    return out;
+  };
+  let result;
+  const calls = recordCalls(reply, (gh) => (result = main(["sync", "--check", "--journal", journalPath()], gh)));
+  assert.deepEqual(writesIn(calls), []);
+  assert.match(result.drift.find((d) => d.issue === `${M}#1646`).problem, /open.*Done/);
+});
+
+test("--check reports nothing on a board that matches, and never writes", () => {
+  const w = world();
+  setCard(w, issue(w, M, 1), { Status: "Todo" });
+  setCard(w, issue(w, M, 2), { Status: "In Progress" });
+  setCard(w, issue(w, M, 3, { state: "closed" }), { Status: "Done" });
+  const path = journalPath();
+  const result = main(["sync", "--check", "--journal", path], w.gh);
+  assert.deepEqual(result.drift, []);
+  assert.equal(existsSync(path), false);
+  assert.deepEqual(check(w).drift, []);
+  assert.deepEqual(w.db.writes, []);
+});
+
+test("--check finds an open issue marked Done, a closed one not marked Done, and open issues with no card", () => {
+  const w = world();
+  setCard(w, issue(w, M, 1), { Status: "Done" });
+  setCard(w, issue(w, S, 2, { state: "closed" }), { Status: "In Progress" });
+  setCard(w, issue(w, S, 3, { state: "closed" }), {});
+  issue(w, M, 4);
+  issue(w, M, 5, { labels: ["tb-qa"] });
+  issue(w, M, 6);
+  issue(w, M, 8, { labels: ["tb-qa"] });
+  const { drift } = check(w, "--exclude", `${M}#6`, "--exclude", `${M}#8`);
+  assert.deepEqual(refs(drift).sort(), [`${M}#1`, `${M}#4`, `${M}#5`, `${S}#2`, `${S}#3`]);
+  assert.deepEqual(w.db.writes, []);
+});
+
+test("--check lists a held issue by rule only and does not count it as drift", () => {
+  const w = world();
+  issue(w, M, 7, { title: "Secret title", labels: ["security"] });
+  const result = check(w);
+  assert.deepEqual(result.drift, []);
+  assert.deepEqual(result.held, [{ issue: `${M}#7`, rules: ["security label"] }]);
+  assert.doesNotMatch(JSON.stringify(result), /Secret title/);
+});
+
+test("--check finds a wave whose own pull requests have all merged, and leaves one with an open pull request", () => {
+  const w = world();
+  w.pull(M, 30, "h", { merged: true, mergeCommitSha: "m30" });
+  w.pull(M, 31, "h", { merged: true, mergeCommitSha: "m31" });
+  w.pull(M, 32, "h");
+  wave(w, M, 40, "Queued", ["#30", "#31 second half", `RonenMars/${S}#21 counterpart`]);
+  wave(w, M, 41, "In QA", ["#30", "#32"]);
+  wave(w, M, 42, "Queued", []);
+  wave(w, M, 43, "Cancelled", ["#30"]);
+  wave(w, M, 44, "Queued", ["#30"], { state: "closed" });
+  w.db.items.at(-1).values.Status = "Done";
+  wave(w, M, 45, "", ["#30"], { labels: ["bug"] }); // an ordinary issue, not a wave record
+  const { drift } = check(w);
+  assert.deepEqual(refs(drift), [`${M}#40`]);
+  assert.match(drift[0].problem, /Queued.*merged/);
+  assert.deepEqual(w.db.writes, []);
+});
+
+test("--check finds a Merged wave only when the latest release contains every merge", () => {
+  const w = world();
+  for (const n of [30, 31]) w.pull(S, n, "h", { merged: true, mergeCommitSha: `m${n}` });
+  w.db.releases.set(`${S}:latest`, { tag_name: "v2.0.0" });
+  w.db.history.add(`${S}:m30:v2.0.0`);
+  wave(w, S, 50, "Merged", ["#30"]);
+  wave(w, S, 51, "Merged", ["#30", "#31"]);
+  wave(w, S, 52, "Released", ["#30"], { state: "closed" });
+  w.db.items.at(-1).values.Status = "Done";
+  w.pull(M, 33, "h", { merged: true, mergeCommitSha: "m33" });
+  wave(w, M, 53, "Merged", ["#33"]); // mobile has no release at all, so nothing may be asked about one
+  w.db.history.add(`${M}:m33:undefined`);
+  const { drift } = check(w);
+  assert.deepEqual(refs(drift), [`${S}#50`]);
+  assert.match(drift[0].problem, /v2\.0\.0/);
+});
+
+test("--check refuses --apply and --rollback", () => {
+  const w = world();
+  fails(() => check(w, "--apply"), 2, /--check/);
+  fails(() => check(w, "--rollback"), 2, /--check/);
+  assert.deepEqual(w.db.writes, []);
+});
+
+test("--check finds a card sync added and did not finish", () => {
+  const w = world();
+  const i = issue(w, M, 60);
+  setCard(w, i, { Status: "Todo" });
+  const path = journalPath();
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, `adding: ${M}#60 2026-01-01T00:00:00Z\nadded: ${M}#60 PVTI_${M}_60\n`);
+  const before = read(path);
+  assert.deepEqual(refs(main(["sync", "--check", "--journal", path], w.gh).drift), [`${M}#60`]);
+  assert.equal(read(path), before);
+});
+
+test("the client asks GitHub for the repository's latest release", () => {
+  const calls = recordCalls(() => ({ tag_name: "v1" }), (gh) => assert.equal(gh.getLatestRelease(S).tag_name, "v1"));
+  assert.deepEqual(calls, [{ method: "GET", path: `repos/RonenMars/${S}/releases/latest` }]);
+});

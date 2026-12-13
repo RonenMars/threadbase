@@ -80,6 +80,7 @@ After merging and releasing, add `"release": { "squash": [{ "pr": 11, "sha": "�
 | `deps --spec S --log L [--apply] [--gate qa\|merge\|release]` | judges dependencies; `--apply` blocks or unblocks the card; `--gate` exits 3 while closed |
 | `report [--run ID]` | wave records by stage; other cards on the board are left out |
 | `sync [--exclude R#N]… [--approve R#N]… [--journal P] [--apply]` | adds the open issues of the Threadbase repositories to the board as cards; a dry run without `--apply`. See Sync below |
+| `sync --check [--exclude R#N]…` | read-only: lists where the board and the issues disagree, exit 3 if anywhere. See Sync below |
 | `sync --rollback [--journal P] [--apply]` | archives the cards `sync` added that are still on the board; a dry run without `--apply`; deletes nothing |
 | `check FILE…` | runs the sensitive-content rules on files |
 
@@ -112,6 +113,9 @@ Each card gets Repos, Priority from a P0-P3 label, and the Work Type and Tags op
 - Run `--apply` only on the user's yes, and pass `--approve repo#N` only for issues the user names.
 - Exit 4 from a rate limit: wait the seconds it names, then rerun the same command; it continues where it stopped.
 - The journal (`~/.local/state/tb-qa/sync-journal.log`, outside every repository) records each card's `repo#N`, card id and the time its add started; never edit it by hand.
+- `sync --check` writes nothing and lists `drift`: an open issue or wave record with no card, a card `sync` did not finish, an open issue whose Status is Done or a closed one whose Status is not, a wave still before Merged when all its own pull requests are merged, and a Merged wave whose merges are all in the latest release.
+  Held issues are listed apart and are not drift.
+  Fix a stage with `publish --stage`, whose gates still decide, and everything else only on the user's yes.
 - The board's "Auto-add sub-issues to project" workflow may add the sub-issues of an added issue: those cards are GitHub's, get no fields, and `--rollback` leaves them.
 
 ## Lifecycle checkpoints
