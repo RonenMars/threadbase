@@ -309,6 +309,7 @@ test("the ThreadWave skill name is an alias; the old name and phrases still trig
   assert.match(alias, /\ndisable-model-invocation: true\n/);
   const target = /\]\((\.\.\/integration-by-batches\/SKILL\.md)\)/.exec(alias)?.[1];
   assert.ok(target && existsSync(join(skills, "threadwave", target)));
+  assert.ok(alias.includes("](board-sync.md)") && existsSync(join(skills, "threadwave/board-sync.md")));
 
   const shared = readFileSync(join(skills, "integration-by-batches/SKILL.md"), "utf8");
   const frontmatter = shared.split("\n---\n")[0];
