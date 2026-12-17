@@ -66,7 +66,7 @@ The engine underneath is already driven by data. `src/engine/pipeline.ts` and `s
 
 - **Extend the engine on `main` rather than replace it.** Governs R2, R9, R12, R13. The existing loop already runs agent, review and decision steps from data, and sending work back to a named step is one addition to it.
 - **Extend the existing session API and signed webhook rather than add a separate runs API.** Governs R19, R20, R21, R22, R23, R24. A run is a session's turn today, and the app already receives its events over the session's WebSocket.
-- **A run started through MCP waits for an approval on the phone.** Governs R25. This follows the rule the streamer already set for its MCP write tools in its issue #1176.
+- **A run started through MCP waits for an approval on the phone.** Governs R25, R36. This follows the rule the streamer already set for its MCP write tools in its issue #1176.
 - **A submitted definition can only arrange existing roles.** Governs R26. Tools, permissions, model and budget stay in the roles file, which only the machine's owner edits.
 
 ### Actors
@@ -91,27 +91,27 @@ flowchart TB
 
 **Flow definition and shared types**
 
-- R1. A flow definition has a name, an optional version and an ordered list of steps. Each step has an id, a kind, a role where the kind needs one, and an optional label given as plain text or as text per language.
+- R1. A flow definition has a name, an optional version, an optional plain-text description and an ordered list of steps. Each step has an id, a kind, a role where the kind needs one, and an optional label given as plain text or as text per language. A decision step also states its question and its options, each with an action, and can state a time limit and the option taken when the limit passes with no answer. A decision that states no such option ends the run as stopped when its limit passes, and one that states no limit waits 24 hours, as the engine does today. The actions are the engine's: continue, continue and skip later decisions, try again, try again on the role's stronger model, and stop. A checking step can state the same for its "what now?" decision (R15).
 - R2. Step kinds are the three the engine already runs: an agent step, a checking step and a decision step. Review and automated tests are both checking steps and differ only in role.
 - R3. One validator, published in the shared types package, decides whether a definition is valid. The orchestrator and the streamer both call it.
-- R4. The validator rejects duplicate step ids, an unknown kind, a role the orchestrator does not have, and a send-back target that is not an earlier agent step. It also caps the step count and each send-back limit.
+- R4. The validator rejects duplicate step ids, an unknown kind, a role the orchestrator does not have, a send-back target that is not an earlier agent step, and any field the definition format does not define, on the definition or on a step. It also caps the step count and each send-back limit.
 - R5. The five existing progress events gain an optional `flow` field holding the name and version, and an optional `step` field holding the id, label, kind, position, attempt and role, while `stage` stays populated. The package moves from 1.1.0 to 1.2.0 with additions only.
-- R6. The decision answer gains optional `text`, and the decision-opened payload gains a field that tells a flow's decision from an agent's question.
-- R7. The package ships one recorded run of a non-default flow that includes a send-back, a decision and a question. Each repository's tests replay it.
+- R6. The decision answer gains optional `text`, and the decision-opened payload gains a field that tells a flow's decision from an agent's question. On a flow's decision the text accompanies a chosen option and becomes the notes the returning step receives on "try again". An answer of text alone is accepted only for an agent's question.
+- R7. The package ships one recorded run of a non-default flow. The orchestrator records it in stage 2 of the Delivery Order with a send-back and a decision, and records it again in stage 5 with a question. Each repository's tests replay it.
 
 **Orchestrator**
 
-- R8. Flow definitions are files kept beside `roles.yaml`. Today's pipeline ships as the definition named `default`, and a start that names no flow runs `default`.
+- R8. Flow definitions are files kept beside `roles.yaml`. Today's pipeline ships as the definition named `default`, and a start that names no flow runs `default`. `default` states today's decisions as they are: their labels, their actions, their 12-hour limits and the option each takes when its limit passes.
 - R9. The orchestrator validates the definition when a session starts and carries it in the workflow's input, so adding or changing a flow needs no change to workflow code. A session keeps the definition it started with.
 - R10. Every agent and checking step names its role, and the built-in fallback to the two default role names is removed.
-- R11. Each step receives the output of the step before it, along with the original request and the session's history.
+- R11. Each step receives the output of the nearest earlier agent step, along with the original request and the session's history. A checker's notes travel only with a send-back (R13).
 - R12. A checking step can name an earlier agent step to return to and a limit on how many times it may do so. With no target named, the target is the nearest earlier agent step.
 - R13. On reject, the run returns to the target step with the checker's notes and then runs forward again through every step after it, so a fix is reviewed again before it is tested again.
 - R14. Each checking step counts its own rejections for the whole run. The count does not reset when the run passes through that step again.
-- R15. When a checking step's limit is used up, the engine opens the existing "what now?" decision with three options: continue anyway, try again, and stop.
-- R16. A role allowed to ask can end a step with a question instead of a result. The engine opens the question to the person as it opens a decision, then resumes the same agent session with the answer. Only roles on the `agent-sdk` runtime can be allowed to ask, because that runtime can resume a session.
+- R15. When a checking step's limit is used up, the engine opens the existing "what now?" decision. A checking step that states no options gets three: continue anyway, try again, and stop. An option that tries again on the role's stronger model is offered only when the role has one, as today. When the time limit passes with no answer, the run ends as stopped unless a definition file states another option (R1).
+- R16. A role allowed to ask can end a step with a question instead of a result. The engine opens the question to the person as it opens a decision, then resumes the same agent session with the answer. A question nobody answers within 24 hours, the engine's wait for a decision that states no limit, ends the run as stopped. Only roles on the `agent-sdk` runtime can be allowed to ask, because that runtime can resume a session.
 - R17. Stopping cancels the step in progress and ends the run as stopped. The session stays open and accepts a new message.
-- R18. Over the existing Temporal connection the orchestrator answers two queries: the catalogue of flows it can run, and one run's state. Run state holds the flow's step list, each step's status, attempts and output, and any open decision or question.
+- R18. Over the existing Temporal connection the orchestrator gives the streamer two things. The catalogue (the flows it can run, their steps and the role names in `roles.yaml`) comes from a short workflow that reads the files in an activity and returns them, because only a running workflow answers a query and none runs before the first session. One run's state is a query answered by that run's workflow. Run state holds the flow's step list, each step's status, attempts and output, and any open decision or question.
 
 **Streamer**
 
@@ -121,18 +121,20 @@ flowchart TB
 - R22. `GET /api/flows` returns the catalogue from R18, and `GET /api/info` reports that the streamer supports flows.
 - R23. The session record stores the flow and the workflow id. After a streamer restart, the app and `get_run` receive a run's state re-read from the orchestrator (R18) instead of from memory.
 - R24. The streamer accepts a stop request for a session's run in progress and passes it to the orchestrator (R17).
-- R25. The MCP server gains `list_flows`, `start_run` and `get_run`. `start_run` opens a session and sends its first message only after the person approves on the phone, and the approval shows the flow and, for a submitted definition, its steps and roles.
-- R26. A session can start from a submitted definition in place of a flow name, through the API and through `start_run`. The definition can only arrange roles that exist: it cannot set tools, permissions, model or budget. The streamer validates it and the orchestrator validates it again.
-- R27. Authentication and the webhook's signature check apply unchanged to every new route, tool and message.
+- R25. The MCP server gains `list_flows`, `start_run` and `get_run`. `start_run` returns at once with a pending request id, and `get_run` reports that request as awaiting approval, refused, expired or started with its session id. The streamer keeps the pending request and raises the needs-you notification for it, as it does for a decision. The session opens and its first message is sent only after the person approves on the phone. The approval shows the project folder, the full first message and the flow and, for a submitted definition, its steps and roles. The session starts with exactly the project, message and definition the approval showed. An approval nobody answers expires as a refusal.
+- R26. A session can start from a submitted definition in place of a flow name, through the API and through `start_run`. The definition can only arrange roles that exist: every setting of a role stays in the roles file, and the validator rejects a definition that carries any other field (R4). A submitted definition also cannot set a decision's time limit or the option taken when nobody answers, so an unanswered decision in a submitted flow ends the run as stopped. The streamer validates it and the orchestrator validates it again.
+- R27. Authentication and the webhook's signature check apply unchanged to every new route, tool and message. Reading the flow catalogue and a run's state needs `history:read`. Starting a run, stopping it, answering a decision or a question, and answering a start approval need `session:control`, over HTTP and over the WebSocket alike.
 
 **App**
 
-- R28. With the multi-agent setting on and a streamer that reports flow support, a new session asks for the project and then the flow, chosen from the streamer's list.
+- R28. With the multi-agent setting on and a streamer that reports flow support, a new session asks for the project and then the flow, chosen from the streamer's list. The list shows each flow's name, description and step count, with `default` selected first. When the list is empty or fails to load, the app says so and offers `default` alone.
 - R29. The run view draws its steps from the run's own step list. A step shows its label in the app's language when the definition has one, then the plain label, then the id, always as plain text. A step kind the app does not know gets a generic row.
 - R30. Each attempt of an agent or checking step is a card in the run's chat, more prominent than today's collapsed sub-agent rows. The card names the step and the attempt and, after a send-back, the reason. Tapping it opens that agent's run as its own conversation, and back returns to the run.
-- R31. One question card serves flow decisions and agent questions. It shows the options when there are any, always accepts free text, and sends the answer with the decision's id.
+- R31. One question card serves flow decisions and agent questions. It shows the options when there are any, always accepts free text, and sends the answer with the decision's id. On a flow's decision the person picks an option and the text is optional (R6). The "what now?" card also shows the step that rejected, its attempt count against its limit, and the checker's notes.
 - R32. The run view has a stop control (R24). While a run is in progress the message box stays disabled, as it is today.
 - R33. The app takes event and definition types from the shared types package and drops its hand-written copies.
+- R36. The app shows a pending start approval (R25) as a card with approve and refuse. Several pending approvals show oldest first.
+- R37. The run view shows how a run ended: finished, stopped, or failed with the failing step and the reason. When the streamer cannot reach the orchestrator, the run view shows the last known state and says it may be out of date. The message box is enabled once a run has finished, stopped or failed, and the stop control shows only while a run is in progress.
 
 **Compatibility**
 
@@ -154,13 +156,13 @@ flowchart TB
 - F3. A decision or a question
   - **Trigger:** The run reaches a decision step, a send-back limit is used up, or an agent ends its step with a question.
   - **Actors:** A1, A3, A4, A5
-  - **Steps:** The orchestrator emits the decision-opened event. The streamer sends it to the app and raises the needs-you notification. A1 answers on the question card with an option or free text. The streamer signals the answer. The run continues, or the agent's session resumes with the answer.
+  - **Steps:** The orchestrator emits the decision-opened event. The streamer sends it to the app and raises the needs-you notification. A1 answers on the question card: an option, with optional text, for a decision, or free text for an agent's question. The streamer signals the answer. The run continues, or the agent's session resumes with the answer.
   - **Covered by:** R6, R15, R16, R31
 - F4. Start through MCP
   - **Trigger:** A2 calls `start_run` with a flow name or a definition.
   - **Actors:** A1, A2, A3, A4
-  - **Steps:** The streamer validates the request. The phone shows an approval naming the flow, or listing the submitted steps and roles. On approval the session starts as in F1 and the tool returns its id. On refusal, or when validation fails, nothing starts and the tool returns the reason. A2 follows the run with `get_run`.
-  - **Covered by:** R25, R26
+  - **Steps:** The streamer validates the request. When validation fails, nothing starts and the tool returns the reason. Otherwise the tool returns a pending request id at once. The phone shows an approval with the project folder, the first message and the flow, or the submitted steps and roles. On approval the session starts as in F1 with exactly what the approval showed. On refusal, or when nobody answers before the approval expires, nothing starts. A2 reads the outcome with `get_run` and then follows the run with it.
+  - **Covered by:** R25, R26, R36
 - F5. Stop
   - **Trigger:** A1 uses the stop control.
   - **Actors:** A1, A3, A4
@@ -209,7 +211,7 @@ The `tester` role carries the test tools and the Playwright tools in `roles.yaml
 - AE3. **Covers R15.** Given `review` has sent the work back twice, when it rejects again, the "what now?" decision opens. "Try again" runs `dev` and `review` once more. "Continue anyway" moves on to `tests`. "Stop" ends the run as stopped.
 - AE4. **Covers R16, R31.** Given the `developer` role may ask, when `dev` ends with the question "Which database?", the phone shows the question card. A1 types an answer, the same `dev` session resumes with it and finishes, and the attempt number does not change.
 - AE5. **Covers R3, R4, R26.** Given a submitted definition that names a role missing from `roles.yaml`, or that carries a tools field, when A2 calls `start_run`, the streamer rejects it with the reason, the phone shows no approval, and no workflow starts.
-- AE6. **Covers R25.** Given a valid `start_run` call, when A1 refuses the approval on the phone, the tool returns the refusal and no workflow starts.
+- AE6. **Covers R25.** Given a valid `start_run` call, when A1 refuses the approval on the phone, or nobody answers before it expires, `get_run` reports the request as refused or expired and no workflow starts.
 - AE7. **Covers R18, R23.** Given a run waiting on a decision, when the streamer restarts, the app reconnects and shows the steps and the open decision, A1 answers, and the run continues.
 - AE8. **Covers R5, R34, R35.** Given an app build released before this work, when a `build-feature` run and a `default` run are in progress, the old build shows both with its existing stage labels, and the `default` run emits the same events it emits today.
 - AE9. **Covers R29.** Given a flow whose steps have Hebrew and English labels, and one step whose kind was added after the app build was released, when the app is set to Hebrew, the steps show their Hebrew labels and the unknown kind shows as a generic row.
@@ -225,12 +227,12 @@ The `tester` role carries the test tools and the Playwright tools in `roles.yaml
 
 Each stage leaves `default` working (R34).
 
-1. Shared types 1.2.0: definition types, validator, event fields, recorded run (R1 to R7).
-2. Orchestrator: definition files, `default`, a role named per step, step output passed on, send-back, stop, the two queries (R8 to R15, R17, R18).
-3. Streamer: flow chosen per session at start, `flow` and `step` forwarded, catalogue route, stored flow and re-read state, stop (R19 to R24, R27).
-4. App: flow choice, run view drawn from data, agent cards and navigation, stop control, shared types (R28 to R33).
-5. Agent questions (R16, using R6 and R31).
-6. Submitted definitions and the MCP tools (R25, R26).
+1. Shared types 1.2.0: definition types, validator, event fields (R1 to R6).
+2. Orchestrator: definition files, `default`, a role named per step, step output passed on, send-back, stop, the catalogue and the run-state query, and the first recorded run, published in the types package (R7 to R15, R17, R18).
+3. Streamer: flow chosen per session at start, `flow` and `step` forwarded, catalogue route, stored flow and re-read state, stop, replay of the recorded run (R19 to R24, R27).
+4. App: flow choice, run view drawn from data, agent cards and navigation, stop control, how a run ended, shared types, replay of the recorded run (R28 to R33, R37).
+5. Agent questions, and the recorded run made again with a question (R16, using R6, R7 and R31).
+6. Submitted definitions, the MCP tools and the phone approval for `start_run` (R25, R26, R36).
 
 Stages 1 to 4 make a flow defined in a file run from the phone. Stages 5 and 6 build on them and can ship in either order.
 
@@ -257,7 +259,7 @@ Stages 1 to 4 make a flow defined in a file run from the phone. Stages 5 and 6 b
 ### Dependencies / Assumptions
 
 - `@threadbase-sh/agent-types` 1.2.0 is published before the orchestrator, the streamer and the app can depend on it. The app does not depend on the package today.
-- `start_run` needs the phone-approval path that streamer issue #1176 describes for MCP write tools. The four read-only tools are pinned by an end-to-end test that has to change with them.
+- `start_run` needs the phone-approval path that streamer issue #1176 describes for MCP write tools. The streamer has no such path today, so this work builds it in stage 6 (R25, R36). The four read-only tools are pinned by an end-to-end test that has to change with them.
 - Agent questions rely on session resume in the orchestrator's `src/runtimes/agent-sdk.ts`. The two shipped roles use the `text` runtime, so the first flow that asks questions needs at least one `agent-sdk` role.
 - Sessions that are running when the new workflow code deploys must replay without a non-determinism error.
 - The stage that older app builds show comes from the step's kind, as the orchestrator's `src/threadbase/stages.ts` derives it today, so it works for any flow.
@@ -274,11 +276,11 @@ None.
 - Where an `agent-sdk` step's transcript is written, and whether the streamer's scanner reads that location. This decides whether the agent view in R30 reuses the conversation screen, as sub-agents do through `/api/conversations?include=subagents`, or renders from the step's output events.
 - How running sessions replay after the workflow code changes: a patch marker, or letting old sessions finish on the old code.
 - The definition format's field names and file layout, and whether definition files are re-read on each start as `roles.yaml` is.
-- How the streamer learns the role names the validator needs (R4): from the catalogue query, or by leaving the role check to the orchestrator.
 - How stop reaches the workflow (R17, R24) and what the final event carries.
 - Whether an older app build shows an agent's question correctly. It arrives as the same `permission` message as a decision, and the replay test (R7) should confirm it.
 - Whether `MULTI_AGENT_FLOW` stays as the switch that makes flows available on a streamer.
 - The numbers for the caps in R4.
+- Where the run view's step list sits against the chat, which step statuses it shows, and how the cards of a send-back are ordered and marked (R29, R30).
 
 ### Sources / Research
 
