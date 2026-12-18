@@ -419,43 +419,43 @@ A KTD marked `session-settled` was approved by the owner; every other KTD is the
 
 KTD1. The send-back loop is new code beside today's loop. A new engine file `src/engine/flow.ts` holds the loop and a new workflow `flowRunWorkflow` in `src/threadbase/flow-run.ts` runs one run. `runPipeline`, `pipelineWorkflow` and `turnWorkflow` stay frozen, as `src/workflows/turn.ts` already is. The session workflow starts the new child only when it holds a definition, so histories recorded from today's code never reach a new command and no patch marker is needed. This is the `projectPath` pattern in `src/threadbase/pipeline.ts`. (session-settled: user-approved — chosen over editing `runPipeline` in place: three specs and five replay fixtures depend on its exact command order.)
 
-KTD2. The definition travels in workflow input. The streamer puts `flow` (a name) or `definition` (a submitted definition) in the session workflow's options. The session workflow resolves the name and validates the definition once, in a local activity at session start, then keeps the definition in its state, in its `continueAsNew` arguments and in each child's arguments. A session started without either field keeps today's frozen pipeline, and a worker released before this work ignores `flow` and runs today's pipeline, which is why `default` is safe to start before a worker has proved flow support (R52).
+KTD2. The definition travels in workflow input. The streamer puts `flow` (a name) or `definition` (a submitted definition) in the session workflow's options. The session workflow resolves the name and validates the definition once, in a local activity at session start, then keeps the definition in its state, in its `continueAsNew` arguments and in each child's arguments. When the name does not resolve or the definition fails validation, the session workflow starts no run and answers each message with `terminal_failure` carrying the fault list, so the streamer releases the turn lock and the app shows the reason. A session workflow started without either field keeps today's frozen pipeline. After this work the streamer never starts one that way (KTD13), so that path serves only sessions that were open across the upgrade, without R49 to R51. A worker released before this work ignores `flow` and runs today's pipeline, which is why `default` is safe to start before a worker has proved flow support (R52).
 
-KTD3. A flow is one file `flows/<name>.yaml` beside `roles.yaml`, parsed with the `yaml` package already in use, with an environment variable that overrides the directory. Files are read again at each session start and each catalogue read, so no restart is needed. Fields: `name`, `version`, `description`, and `steps`, where each step has `id`, `role`, and optional `kind`, `label` (one string, or one per language), `instructions`, `onReject` (`backTo`, `max`), `onLimit`, and for a decision `question`, `options` (`label`, `action`), `timeout` and `onTimeout`. An omitted `kind` is read from the step: `onReject` makes a checking step, `options` makes a decision, anything else is an agent step. A role's permission to ask (`mayAsk`) and its optional `description` live in `roles.yaml`, and `mayAsk` is rejected on a role whose runtime is not `agent-sdk`.
+KTD3. A flow is one file `flows/<name>.yaml` beside `roles.yaml`, parsed with the `yaml` package already in use, with an environment variable that overrides the directory. Files are read again at each session start and each catalogue read, so no restart is needed. Fields: `name`, `version`, `description`, and `steps`, where each step has `id`, `role`, and optional `kind`, `label` (one string, or one per language), `instructions`, `onReject` (`backTo`, `max`), `onLimit` (`question`, `options`, `timeout` and `onTimeout`, which replace the defaults of "what now?" in KTD7), and for a decision `question`, `options` (`label`, `action`), `timeout` and `onTimeout`. An option's `action` is one of `continue`, `continue-skip-decisions`, `retry`, `retry-stronger` and `stop`, which are R1's five actions. No option names a step to return to, because R13 fixes the target. An omitted `kind` is read from the step: `onReject` makes a checking step, `options` makes a decision, anything else is an agent step. A role's permission to ask (`mayAsk`) and its optional `description` live in `roles.yaml`, and `mayAsk` is rejected on a role whose runtime is not `agent-sdk`.
 
 KTD4. The validator is dependency-free TypeScript in `threadbase-agent-types` that uses no Node built-in. It takes the definition, the list of role names and a `submitted` flag, and returns a list of faults, each with `path`, `code` and `message`. Codes: `UNKNOWN_FIELD`, `MISSING_FIELD`, `INVALID_TYPE`, `DUPLICATE_STEP_ID`, `UNKNOWN_KIND`, `UNKNOWN_ROLE`, `INVALID_BACK_TO`, `NO_AGENT_STEP_BEFORE`, `LIMIT_EXCEEDED`, `NOT_ALLOWED_WHEN_SUBMITTED`, `UNKNOWN_ACTION`, `INVALID_ON_TIMEOUT`. Caps: 20 steps, 5 send-backs per checking step, 4,000 characters of instructions, 40 for an id, 80 for a label, 500 for a description or a question, 40 for an option label, 2 to 6 options. A submitted definition may not carry `timeout` or `onTimeout`. (session-settled: user-approved for the three caps on steps, send-backs and instructions; the other numbers are the planner's.)
 
 KTD5. `src/engine/` stays free of Threadbase words. A test bans "threadbase", "streamer" and "stage" there, so the engine cannot import the types package. `src/threadbase/flow.ts` maps a validated definition to the engine's own step type, and the engine's file uses "step" throughout.
 
-KTD6. Step data. The loop keeps a map of latest output by step id. An agent step receives the run's message, the outputs of every earlier agent step (R11), its own latest output and the notes when it runs again (R49), and the run's question-and-answer pairs (R54). Each output is cut to 64 KB and marked as cut before it is stored or passed, which keeps a 20-step run under Temporal's 2 MB payload limit.
+KTD6. Step data. The loop keeps a map of latest output by step id. An agent step receives the run's message, the outputs of every earlier agent step (R11), its own latest output and the notes when it runs again (R49), and the run's question-and-answer pairs (R54). Each output is cut to 64 KB, counted in bytes, and marked as cut before it is stored or passed. Twenty such outputs are 1.28 MB, and the same payloads also carry the session's history, which the streamer's guard allows up to 1.5 MB (`AGENT_PAYLOAD_LIMIT_BYTES`), the definition, the notes and the question-and-answer pairs. So one budget of 1.5 MB covers everything the session workflow passes to a child and the run passes to a step. When the total is over it, the oldest history turns are dropped first and then the oldest outputs are cut further, each marked as cut, which keeps every payload under Temporal's 2 MB limit.
 
-KTD7. Counting and "what now?". Each checking step has one send-back counter for the run, held outside the step visit (R14). A reject past `max` opens "what now?" every time (R50). Its default options are "Try again", "Continue anyway", "Retry on a stronger model" when the send-back target's role has one, and "Stop". The loop records each overruled check and a flag for "continue and skip later decisions", which skips decision steps and never a "what now?". Attempts are numbered per step.
+KTD7. Counting and "what now?". Each checking step has one send-back counter for the run, held outside the step visit (R14). A reject past `max` opens "what now?" every time (R50). Its default options are "Try again", "Continue anyway", "Retry on a stronger model" when the send-back target's role has one, and "Stop", and it waits 24 hours before it ends the run as stopped (R15). A checking step's `onLimit` replaces the options and the limit (KTD3), which is how `default` keeps today's three options and 12 hours (U5). The loop records each overruled check and a flag for "continue and skip later decisions", which skips decision steps and never a "what now?". Attempts are numbered per step.
 
 KTD8. Older app builds read `stage`, so every event keeps one, derived from the step's kind: an agent step emits `processing`, then `rework` from its second attempt; a checking step and "what now?" emit `review`; a decision and an agent's question emit `sign-off`; the last event emits `done`. New data rides in optional fields `flow`, `step` and `ending` (R5).
 
-KTD9. Stop is a new signal sent to the run's workflow `turn-<turnId>`. The run wraps its loop in a `CancellationScope`, the signal handler sets a flag and cancels the scope, and the run sends its last events inside `CancellationScope.nonCancellable` and returns normally, so the child closes as completed and stays readable (R42). The flag tells a stop from a session cancel, which must still propagate. The last event carries `ending: 'stopped'` and still satisfies the turn-lock contract with `agent_output` at `done`. A second stop, or a stop after the run ended, returns how the run actually ended.
+KTD9. Stop is a new signal sent to the session workflow `session-<sessionId>` with the run's `turnId`. The run's own workflow `turn-<turnId>` exists only after a worker has taken the message, so a signal sent to it before then finds nothing. The session workflow passes the stop to the running child. When the message is still queued, it drops the message and itself emits the final `agent_output` at `done` with `ending: 'stopped'`. The run wraps its loop in a `CancellationScope`, the handler sets a flag and cancels the scope, and the run sends its last events inside `CancellationScope.nonCancellable` and returns normally, so the child closes as completed and stays readable (R42). The flag tells a stop from a session cancel, which must still propagate. The last event carries `ending: 'stopped'` and still satisfies the turn-lock contract with `agent_output` at `done`. A stop for a run that has ended changes nothing, and the streamer answers it from the ending it stored (KTD14). A session workflow on a worker released before this work has no handler for the signal, so the streamer accepts a stop only for a run that has sent no event yet or whose events carry `flow` (U14).
 
 KTD10. A step that fails after its retries is caught by the run workflow, which emits `terminal_failure` naming the step and the reason and returns normally with the ending `failed`, so the earlier results survive for R46. A failure of the workflow itself still reaches the session workflow's existing `terminal_failure`, and "continue" is then not offered.
 
 KTD11. Run state is a query named `runState` on `turn-<turnId>`. It returns the flow's steps, the ordered attempt records (step id, attempt number, status, the checking step that sent it back, its notes), the question-and-answer pairs, the overruled checks, the open card and the ending. A second query returns one attempt's output. Cards are keyed by run, step id and attempt number. When live events and the query disagree, the query wins. The session workflow answers which run is the latest.
 
-KTD12. Continuing from a step. The session workflow keeps `lastRun` in its state and its `continueAsNew` arguments: the run's id, message, ending, the step that was current, and the capped outputs. When the next run starts and `lastRun` stopped or failed past its first step, the run opens the where-to-start decision before its loop, with a 24-hour timeout that ends the run as stopped. The `userInput` signal gains an optional field that carries the choice from the two buttons, which skips the card. "Continue" starts at the recorded step with fresh counters, and a decision step reopens.
+KTD12. Continuing from a step. The session workflow keeps `lastRun` in its state and its `continueAsNew` arguments: the run's id, message, ending, the step that was current, and the capped outputs. When the next run starts and `lastRun` stopped or failed past its first step, the run opens the where-to-start decision before its loop, with a 24-hour timeout that ends the run as stopped. The `userInput` signal gains an optional field that carries the choice from the two buttons, which skips the card. "Continue" starts at the recorded step with fresh counters, and a decision step reopens. A run that ends before it executes a step, such as a where-to-start card that is stopped or times out, leaves `lastRun` unchanged, so the kept results survive it. The choice from the buttons carries the id of the run it refers to. For a choice that names a run other than `lastRun`, the session workflow starts no run and answers the turn with `terminal_failure` and a code.
 
 **Streamer**
 
 KTD13. A start body that carries `flow` or `definition` makes a multi-agent session, and a body with neither makes a terminal session. `MULTI_AGENT_FLOW` stays and now means "multi-agent runs are available on this streamer". The hand-written body check becomes a zod schema under `src/schemas/`, which also accepts an optional first `message` and an optional `idempotencyKey`. The input and stop handlers branch on `session.currentTurnId !== undefined` in place of the process-wide flag. When the orchestrator cannot be reached the handler removes the session it just created, which today's code leaves behind. Starting the workflow and sending the first message should become one call. (session-settled: user-approved for "only a start that names a flow is multi-agent" — chosen over keeping the process-wide switch: one streamer then serves both kinds of session.)
 
-KTD14. One SQLite table `agent_runs`, added by `src/db/runtime-migrations/012_create_agent_runs.sql`, stores per session: `session_id`, `conversation_id`, `project_path`, `flow` name and version, `workflow_id`, `retry_key` (unique), a hash of the request, `status`, how the latest run ended, and `created_at`. The streamer writes the row before it calls Temporal. The table serves the retry key (R38), recovery after a restart (R23), the not-finished list (R53) and pending MCP start requests (R25). The existing in-memory `IdempotencyStore` cannot serve R38, because it does not compare bodies and forgets after ten minutes.
+KTD14. One SQLite table `agent_runs`, added by `src/db/runtime-migrations/012_create_agent_runs.sql`, stores per session: `session_id`, `conversation_id`, `project_path`, `flow` name and version, `workflow_id`, `retry_key` (unique), a hash of the request, `status`, the latest run's turn id, how the latest run ended, and `created_at`. A start request that awaits approval also keeps its first message and its definition in the row, because R25 starts the session with exactly what the approval showed, and both are cleared when the request leaves `awaiting_approval`. The streamer writes the row before it calls Temporal. The table serves the retry key (R38), recovery after a restart (R23), the not-finished list (R53) and pending MCP start requests (R25). The existing in-memory `IdempotencyStore` cannot serve R38, because it does not compare bodies and forgets after ten minutes.
 
-KTD15. Worker proof. `GET /api/flows` asks a worker for the catalogue by running a short workflow with a time limit and answers 503 with a code when no worker replies. `GET /api/info` reports `flows` only after one catalogue read has succeeded in this process. The catalogue lists each flow's name, version, description and steps, and each role's name, description and whether it may ask.
+KTD15. Worker proof. `GET /api/flows` asks a worker for the catalogue by running a short workflow with a time limit and answers 503 with a code when no worker replies. While `MULTI_AGENT_FLOW` is on, `GET /api/info` reports `flows: false` until a catalogue read has succeeded in this process and `flows: true` after it. With `MULTI_AGENT_FLOW` off it has no `flows` field. A start that names a flow other than `default`, or carries a definition, reads the catalogue first. A failed read refuses the start with a code and sets `flows` back to `false`, so a worker rolled back after the first proof is caught at the next such start. A name the catalogue does not list is refused with 400 and a code. The catalogue lists each flow's name, version, description and steps, and each role's name, description and whether it may ask.
 
 KTD16. The streamer relays `flow`, `step` and the role field for field and holds no step vocabulary of its own (R21). Five places forward them: the four broadcast literals in `src/api/routes/progress.routes.ts` and the card replay at subscribe time in `src/server-wiring.ts`. A decision or question card also sends the needs-you push notification, which multi-agent cards do not send today.
 
-KTD17. Answers. `OptionResponseSchema` in `src/schemas/prompt.schema.ts` forbids text beside an option today, so it gains an optional `text` that is accepted when the question allows a note (R6). `GateAnswerSignal` gains an optional `text`. An agent's question registers as a prompt with `intent: "question"` and `allowOther: true`, and `signoffAnswerAdapter` and the `/permission/answer` route change together. For builds released before this work, the legacy `permission` frame of a question carries the suggested answers plus a "Stop" option, because those builds cannot answer a card with no options. The orchestrator resumes the asking agent's session, which works only from the same host, home directory and working directory, so the release note requires one worker host until that changes.
+KTD17. Answers. `OptionResponseSchema` in `src/schemas/prompt.schema.ts` forbids text beside an option today, so it gains an optional `text` that is accepted when the chosen option accepts a note. An option accepts one exactly when its action is `retry` or `retry-stronger`, because R6 gives the text to the step that runs again. `GateAnswerSignal` gains an optional `text`. An agent's question registers as a prompt with `intent: "question"` and `allowOther: true`, and `signoffAnswerAdapter` and the `/permission/answer` route change together. For builds released before this work, the legacy `permission` frame of a question carries the suggested answers plus a "Stop" option, because those builds cannot answer a card with no options. The orchestrator resumes the asking agent's session, which works only from the same host, home directory and working directory, so the release note requires one worker host until that changes.
 
 KTD18. Late answers follow R48 with no new mechanism. The streamer's existing `closeGate` and its 409 `gate_closed` cover the cards it knows are closed, including every card a stop closed (R44). The orchestrator drops an answer whose signal arrives after the card resolved, as it does today.
 
-KTD21. A `start_run` request is an `agent_runs` row with status `awaiting_approval`, a session id created in advance and an expiry 30 minutes later. Statuses: `awaiting_approval`, `started`, `refused`, `expired`, `failed_to_start` (with a code and a reason), then the run's own `running`, `waiting`, `finished`, `stopped`, `failed`. A repeated key returns the request's current status, including `refused` or `expired`, and a new attempt needs a new key. A definition that fails validation binds no key. Two requests are the same when the hash of project, message and flow or definition matches. Approval is a Hono-native route that accepts a `device` principal only (R39). A phone signed in with the shared key sees the card with both buttons disabled and a line saying it must be paired.
+KTD21. A `start_run` request is an `agent_runs` row with status `awaiting_approval`, a session id created in advance and an expiry 30 minutes later. Statuses: `awaiting_approval`, `started`, `refused`, `expired`, `failed_to_start` (with a code and a reason), then the run's own `running`, `waiting`, `finished`, `stopped`, `failed`. A repeated key returns the request's current status, including `refused` or `expired`, and a new attempt needs a new key. A definition that fails validation binds no key. Two requests are the same when the hash of project, message and flow or definition matches. Approval is a Hono-native route that accepts only a `device` principal that holds `session:control` (R27, R39). A phone signed in with the shared key sees the card with both buttons disabled and a line saying it must be paired.
 
 KTD22. The MCP shim in `cli/mcp/` gains `post()` in `client.ts` and a per-tool read-only hint in `index.ts`, where the hint is hard-coded to true today. Three tools are added in one file each: `list_flows`, `start_run`, `get_run`. If pull request #1320 has merged, the unit rebases onto it and adds no second `post()`. The tools hold no logic the REST API lacks.
 
@@ -463,7 +463,7 @@ KTD22. The MCP shim in `cli/mcp/` gains `post()` in `client.ts` and a per-tool r
 
 KTD19. The run view is drawn from data. A step strip sits under the header and the conversation below it stays in time order. Each attempt is a card titled with the step's label and attempt number, and from the second attempt "sent back by `<step>`" and the notes. Tapping a card opens a new read-only attempt screen that loads that attempt's output (session-settled: user-approved — chosen over reusing the conversation screen, which is follow-up work). A label resolver picks the app's language, then English, then the step id, and applies `firstStrongDirection` from `lib/rtl.ts`. Unknown kinds and frame fields fall to a default branch. The app adds no runtime frame validator, because `CLAUDE.md` forbids new `unknown` or `any`.
 
-KTD20. The picker appears after the project is chosen, on all three paths: the browse flow, "Resume" on a conversation, and a tap on a Recent folder (R53). It appears only when the `multiAgentSessions` setting is on and `serverInfo.flows` is true (R52). The start call sends an `idempotencyKey` that the app makes once per start and reuses on every retry, including the retry after the screen's `attempt` counter changes.
+KTD20. The picker appears after the project is chosen, on all three paths: the browse flow, "Resume" on a conversation, and a tap on a Recent folder (R53). It appears when the `multiAgentSessions` setting is on and the server's info carries a `flows` field (R52). The app then loads the list, which is also the read that proves a worker (KTD15). While `flows` is `false`, or the list is empty or fails to load, the picker offers `default` alone and the start sends `flow: "default"`. The start sends no `flow` only when the field is absent or the setting is off, and that starts a terminal session (KTD13). The start call sends an `idempotencyKey` that the app makes once per start and reuses on every retry, including the retry after the screen's `attempt` counter changes.
 
 **Across repositories**
 
@@ -471,7 +471,7 @@ KTD23. Retention is configuration, not code. The orchestrator's documents give t
 
 KTD24. Three kinds of test carry the change across repositories. The orchestrator records histories from today's code before any engine edit and replays them after each unit. A comparison test runs `default` through the new loop and asserts the same events as today's pipeline. One recorded run of `build-feature` is published as a fixture in the types package and replayed by the streamer and the app. (session-settled: user-approved — chosen over per-repository hand-written fixtures: one recording keeps the three repositories on the same frames.)
 
-KTD25. Release order: types 1.2.0, then the orchestrator worker on every host, then the streamer, then the app. The streamer sends `flow` only to a worker that has listed flows (KTD15). The streamer's release note tells operators to end open multi-agent sessions before upgrading. An app build released before this work sends no `flow`, so on a new streamer it starts terminal sessions only.
+KTD25. Release order: types 1.2.0, then the orchestrator worker on every host, then the streamer, then the app. The streamer sends `flow: "default"` to any worker, and any other name or a definition only after a catalogue read has succeeded (KTD15). A worker is rolled back only after open multi-agent sessions are ended, and the orchestrator's release note says so. The streamer's release note tells operators to end open multi-agent sessions before upgrading. An app build released before this work sends no `flow`, so on a new streamer it starts terminal sessions only.
 
 ### High-Level Technical Design
 
@@ -495,7 +495,8 @@ sequenceDiagram
     App->>Streamer: answer (option, optional text)
     Streamer->>Run: gateAnswer signal
     App->>Streamer: POST /api/sessions/:id/cancel
-    Streamer->>Run: stop signal
+    Streamer->>Session: stop signal with the turn id
+    Session->>Run: stop
     Run->>Streamer: last events, ending stopped
     Run-->>Session: returns normally
 ```
@@ -537,7 +538,7 @@ steps:
     question: Release this answer?
     options:
       - { label: Approve, action: continue }
-      - { label: Request changes, action: back, backTo: dev }
+      - { label: Request changes, action: retry }
       - { label: Stop, action: stop }
     timeout: 12 hours
     onTimeout: 0
@@ -556,11 +557,13 @@ while i < steps.length and not stopped:
             approve -> i += 1
             reject, count < max -> count += 1; notes = verdict; i = index(backTo)
             reject, count >= max -> choice = open "what now?"
-                try again -> i = index(backTo)        (count unchanged)
+                retry     -> notes = text; i = index(backTo)   (count unchanged)
                 continue  -> record overruled; i += 1
+                continue-skip-decisions -> record overruled; skipLaterDecisions = true; i += 1
                 stop      -> stopped
   decision: skip when skipLaterDecisions; else open card, wait or time out
-            continue -> i += 1; back -> notes = text; i = index(backTo); stop -> stopped
+            continue -> i += 1; stop -> stopped
+            retry    -> notes = text; i = index of the nearest earlier agent step
 ```
 
 Run state, as the `runState` query returns it:
@@ -569,7 +572,7 @@ Run state, as the `runState` query returns it:
 { flow: { name, version }, steps: [{ id, kind, role, label }],
   attempts: [{ step, attempt, status, sentBackBy?, notes? }],
   questions: [{ step, attempt, question, answer }],
-  overruled: [stepId], openCard?: { id, kind, step, prompt, options, allowsText },
+  overruled: [stepId], openCard?: { id, kind, step, prompt, options: [{ label, acceptsNote }], allowsText },
   ending?: finished | stopped | failed, currentStep? }
 ```
 
@@ -589,6 +592,7 @@ get_run(requestId | sessionId)                 -> the same envelope, plus the ru
 The phases follow the Delivery Order, and each phase leaves `default` working (R34).
 Inside the orchestrator phase, U4 lands before any other change, because its recordings must come from today's code.
 A unit that reads the recorded run waits for U10 to publish it.
+U25 and U26 wait for the types release that carries U24's re-recorded run.
 Phases 5 and 6 can ship in either order.
 
 ### Risks
@@ -597,6 +601,7 @@ Phases 5 and 6 can ship in either order.
 - R49 changes the prompt `default`'s worker receives on a rework. Tests that pin the prompt change with it, and the comparison in KTD24 compares events, not prompts.
 - A run older than the namespace's retention cannot be read, so its attempt cards and "continue" are gone (R42, R46).
 - Resuming an agent's session after a question needs the same worker host (KTD17).
+- A worker released before this work cannot stop a run. The release order puts the worker first (KTD25). If that order is broken, the app's stop is refused on that run, and a message stopped before its first event still runs there unseen until its sign-off times out, so only ending the session stops it (KTD9, U14).
 - App builds released before this work stop starting multi-agent sessions on a new streamer (KTD25).
 - The types package publishes on every push to `main` without running tests today. U3 adds the test step before the validator ships.
 
@@ -625,7 +630,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 | U12 | streamer | Catalogue route, info flag, worker proof | U11 |
 | U13 | streamer | Progress relay, endings, notification | U11 |
 | U14 | streamer | Stop | U13 |
-| U15 | streamer | Run-state read, restart recovery, not-finished list, rerun | U14 |
+| U15 | streamer | Run-state read, restart recovery, not-finished list, rerun | U12, U14 |
 | U16 | streamer | Decision answers with text | U13 |
 | U17 | streamer | Replay of the recorded run, documents | U10, U15, U16 |
 | U18 | mobile | Shared types and API client | U3 |
@@ -637,7 +642,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 | U24 | orchestrator | Agent questions | U10 |
 | U25 | streamer | Question prompts | U17, U24 |
 | U26 | mobile | Question card | U23, U25 |
-| U27 | streamer | Submitted definitions | U17 |
+| U27 | streamer | Submitted definitions | U12, U17 |
 | U28 | streamer | Start requests and paired-device approval | U27 |
 | U29 | streamer | MCP tools | U28 |
 | U30 | mobile | Approval card | U23, U28 |
@@ -741,7 +746,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Files:** `flows/default.yaml` (new), `src/flows.ts` (new), `src/roles.ts`, `src/activities/agents.ts`, `src/activities/index.ts`, `src/threadbase/catalogue.ts` (new), `src/workflows/index.ts`, `roles.yaml`, `.env.example`, `test/flows.test.ts` (new), `test/runtimes/roles.test.ts`, `test/activities/registration.test.ts`.
 
-**Approach:** follow KTD3. `default.yaml` states today's pipeline: worker, reviewer with a limit of 2 sending back to the worker, and the sign-off with today's prompt, options and 12-hour timeout. The loader validates with the types package's validator against the role names. `roles.yaml` entries gain optional `mayAsk` and `description`. The catalogue workflow runs one local activity and returns flows and roles (KTD15). An unknown role runs silently as text today (`src/roles.ts`); the validator now rejects it for flows.
+**Approach:** follow KTD3. `default.yaml` states today's pipeline: worker, reviewer with a limit of 2 sending back to the worker, and the sign-off with today's prompt, options and 12-hour timeout. The reviewer's `onLimit` states today's limit card from `reworkCapGate` in `src/threadbase/pipeline.ts`: today's prompt, "Accept anyway" as `continue-skip-decisions`, "Retry on a stronger model" as `retry-stronger`, "Stop" as `stop`, and a 12-hour limit that takes "Stop" (R8). The loader validates with the types package's validator against the role names. `roles.yaml` entries gain optional `mayAsk` and `description`. The catalogue workflow runs one local activity and returns flows and roles (KTD15). An unknown role runs silently as text today (`src/roles.ts`); the validator now rejects it for flows.
 
 **Patterns to follow:** `loadRoles` and its environment override; `roleRuntimes` as a local activity.
 
@@ -780,7 +785,9 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 - Covers AE22. After "Continue anyway", the next reject past the limit opens "what now?" again, the result lists `review` as overruled, and "continue and skip later decisions" skips a later decision and not a later "what now?".
 - Covers AE10. A decision's "Request changes" with text sends the work back with the text as notes and the steps between run again before the decision reopens.
 - An agent step receives the outputs of every earlier agent step, and an output over 64 KB arrives cut and marked.
-- A decision that times out takes its `onTimeout` option.
+- A decision that times out takes its `onTimeout` option; one that states no `onTimeout` ends the run as stopped, and one that states no `timeout` waits 24 hours (R1).
+- A checking step with no `backTo` sends the work back to the nearest earlier agent step (R12).
+- A checking step with `onLimit` opens "what now?" with that question, those options and that limit, and takes its `onTimeout` option when the limit passes.
 
 **Verification:** `src/engine/` contains none of the banned words and `runPipeline` is unchanged.
 
@@ -794,7 +801,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Files:** `src/threadbase/flow-run.ts` (new), `src/threadbase/flow.ts` (new), `src/threadbase/orchestrator.ts`, `src/threadbase/stages.ts`, `src/workflows/index.ts`, `src/shared/types.ts`, `test/threadbase/flow-run.test.ts` (new), `test/threadbase/default-parity.test.ts` (new), `test/workflows/continue-as-new.test.ts`, `test/workflows/project-path.test.ts`.
 
-**Approach:** follow KTD1, KTD2, KTD5 and KTD8. `OrchestratorOptions` gains `flow` and `definition`; the session workflow resolves once and passes the definition to `continueAsNew` and to each child. Each run checks the definition against the current role names in a local activity before its first step (R51). The fallbacks to the role names `weaver` and `burler` do not exist on the new path (R10). The mapping in `src/threadbase/flow.ts` turns steps into engine steps and engine events into progress events with `flow`, `step` and a `stage` from the kind. For `default` the rework prompt gains the previous answer (R49) and "Request changes" past two reworks reaches "what now?" (R50).
+**Approach:** follow KTD1, KTD2, KTD5 and KTD8. `OrchestratorOptions` gains `flow` and `definition`; the session workflow resolves once and passes the definition to `continueAsNew` and to each child. Each run checks the definition against the current role names in a local activity before its first step (R51). The byte budget of KTD6 is applied where the session workflow builds a child's arguments and where the run builds a step's input. The fallbacks to the role names `weaver` and `burler` do not exist on the new path (R10). The mapping in `src/threadbase/flow.ts` turns steps into engine steps and engine events into progress events with `flow`, `step` and a `stage` from the kind. For `default` the rework prompt gains the previous answer (R49) and "Request changes" past two reworks reaches "what now?" (R50).
 
 **Patterns to follow:** the `projectPath` handling in `orchestrator.ts` and its test `test/workflows/project-path.test.ts`; `toProgress` in `stages.ts`.
 
@@ -803,7 +810,10 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 - Covers AE8. `default` through the new loop emits the same event sequence, stages and payloads as `pipelineWorkflow` for approve, one rework, sign-off timeout, and "Request changes", apart from the added optional fields.
 - Covers AE23. `default` with two reworks done, then "Request changes" at the sign-off, opens the reviewer's "what now?".
 - Covers AE24. A run whose definition names a role removed since session start fails before its first step with `terminal_failure` naming the role and the step, and the session accepts the next message.
+- At the rework limit, `default` opens today's card with today's prompt, three options and 12-hour limit: "Accept anyway" finishes the run without the sign-off, "Retry on a stronger model" runs the worker on the stronger model, and no answer in 12 hours ends the run as stopped.
 - A session started with no `flow` runs `pipelineWorkflow`, and all eight recorded histories replay.
+- A session started with a flow name that does not resolve, or with a definition that has a fault, starts no run: each message is answered with `terminal_failure` carrying the fault list, and the session workflow stays open.
+- A 20-step run with every output at the 64 KB cap and a session history of 1.5 MB keeps each child's arguments and each step's input within the budget: history turns are dropped first, and what was cut is marked.
 - The definition survives `continueAsNew`: the run after it uses the same steps.
 - Covers AE11. A `fix-website` run gives `spec` its step's instructions and the first message, `fix` the spec, and `review` the spec and the fix; when `review` rejects, `fix` runs again with the spec and the reviewer's notes, then `review` and `tests` run again, and the run ends as finished when both approve.
 - A `build-feature` run emits `step.id`, `step.label`, `step.kind`, `step.position`, `step.attempt` and `step.role` on every event, with `stage` `processing`, `rework` and `review` as KTD8 states.
@@ -820,7 +830,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Files:** `src/threadbase/signals.ts`, `src/threadbase/flow-run.ts`, `src/threadbase/orchestrator.ts`, `src/client.ts`, `src/workflows/index.ts`, `test/threadbase/stop.test.ts` (new), `test/threadbase/run-state.test.ts` (new).
 
-**Approach:** follow KTD9, KTD10, KTD11 and KTD18. Add the stop signal and the `runState` and attempt-output queries. A step's failure is caught in the run and reported with `ending: 'failed'`. The session workflow records which run is latest and how it ended.
+**Approach:** follow KTD9, KTD10, KTD11 and KTD18. Add the stop signal on the session workflow, which passes it to the running child or drops the message that is still queued (KTD9), and the `runState` and attempt-output queries. A step's failure is caught in the run and reported with `ending: 'failed'`. The session workflow records which run is latest and how it ended.
 
 **Patterns to follow:** `gateAnswer` in `signals.ts`; `stageQuery`.
 
@@ -828,7 +838,8 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 - Covers AE16. A stop while "what now?" is open closes the card, emits the last events with `ending: 'stopped'` and `agent_output` at `done`, and the child closes as completed; a later `gateAnswer` for that card is dropped.
 - A stop while an agent activity runs cancels the activity at its next heartbeat and the run ends as stopped.
-- A second stop, and a stop sent after the run finished, change nothing and report the actual ending.
+- A second stop, and a stop for a run that has ended, change nothing.
+- A stop sent before a worker has taken the message: the message never runs, no child starts, and the session workflow emits `agent_output` at `done` with `ending: 'stopped'` for that turn.
 - A session cancel during a run still cancels the child; the run does not report it as a stop.
 - Covers AE17. After `review` sent `dev` back twice, `runState` returns three `dev` attempts with `sentBackBy: review` and the notes on attempts 2 and 3, and the attempt-output query returns attempt 2's output.
 - Covers AE15. `runState` on a stopped run answers after the run closed.
@@ -853,7 +864,9 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 - Covers AE18. After a stop during `dev`, the next message opens the card; "Continue from `dev`" runs `dev` with the kept `spec` output and the message as notes, then `review` and `tests`; "Start from the beginning" runs `spec` first.
 - Covers AE18. After a stop during `spec`, and after a finished run, the next message opens no card.
 - Covers AE19. A `userInput` signal carrying the rerun choice "continue" starts at `dev` with no card and no notes.
-- The card unanswered for 24 hours ends the run as stopped.
+- The card unanswered for 24 hours ends the run as stopped and leaves `lastRun` as it was, so the next message opens the card again with the same step and the same kept results.
+- A stop while the card is open leaves `lastRun` as it was.
+- A rerun choice that names a run other than `lastRun` starts no run and is answered with `terminal_failure` and a code.
 - `lastRun` survives `continueAsNew`.
 - After a workflow-level failure the next message starts from the first step with no card.
 
@@ -867,14 +880,15 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Dependencies:** U9.
 
-**Files:** `scripts/record-run.ts` (new), `test/integration/harness.ts`, `test/integration/README.md`, `README.md`, `docs/ROADMAP.md`, `docs/release-notes/` (one new note from `_template.md`), `roles.yaml` (header comment), `CLAUDE.md`; in `threadbase-agent-types`: `fixtures/build-feature-run.json` (new).
+**Files:** `scripts/record-run.ts` (new), `test/integration/harness.ts`, `test/integration/README.md`, `README.md`, `docs/ROADMAP.md`, `docs/release-notes/` (one new note from `_template.md`), `roles.yaml` (header comment), `CLAUDE.md`, `test/fixtures/` (three new histories of the new path), `test/workflows/replay.test.ts`; in `threadbase-agent-types`: `fixtures/build-feature-run.json` (new).
 
-**Approach:** record the progress events of a scripted run in which `review` rejects once, `tests` rejects once and a sign-off is answered, through the integration rig, and publish the file in the types package (KTD24). The README sections "How a session runs", "Roles", "Layout", "Configuration" and "Ending orphaned sessions" change. The release note states the worker-first deploy rule (KTD25) and the retention command with 30 days recommended (KTD23).
+**Approach:** record the progress events of a scripted run in which `review` rejects once, `tests` rejects once and a sign-off is answered, through the integration rig, and publish the file in the types package (KTD24). The README sections "How a session runs", "Roles", "Layout", "Configuration" and "Ending orphaned sessions" change. With U4's `scripts/record-history.ts`, also record three Temporal histories of the new path: a run with a send-back and an answered decision, a stopped run, and a session workflow that carries a definition. They join the replay test. From the release of this phase on, a change to `src/engine/flow.ts`, `src/threadbase/flow-run.ts` or the session workflow that alters the commands a workflow issues goes behind `patched()` or an input field, because runs of the released code may be open on a worker. The release note states the worker-first deploy rule and the rollback rule (KTD25) and the retention command with 30 days recommended (KTD23).
 
 **Test scenarios:**
 
 - The recorded file contains every event of the run in order, and each event passes the 1.2.0 event type.
 - Re-running the script on unchanged code produces the same events apart from ids and times.
+- The three histories of the new path replay against the current code, beside the eight from U4.
 
 **Verification:** the fixture's types-package release is out before U17 and U23 start.
 
@@ -890,7 +904,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Files:** `src/schemas/start-session.schema.ts` (new), `src/agent/handle-start-agent-session.ts`, `src/agent/handle-send-agent-input.ts`, `src/agent/handle-end-agent-session.ts`, `src/agent/agent-client.ts`, `src/agent/agent-config.ts`, `src/api/handlers/sessions.handlers.ts`, `src/db/runtime-migrations/012_create_agent_runs.sql` (new), `src/db/repositories/agent-runs.repository.ts` (new), `src/types.ts`, `docs/multi-agent-mode.md`, `__tests__/agent/handle-start-agent-session.test.ts`, `__tests__/agent/agent-runs-repository.test.ts` (new), `__tests__/agent/agent-client.test.ts`.
 
-**Approach:** follow KTD13 and KTD14. The three process-wide `agentConfig.enabled` branches in `sessions.handlers.ts` become per-request and per-session. A start naming a flow other than `default` is refused with a code until worker proof exists (U12 supplies the flag). The first `message`, when present, is sent with the start.
+**Approach:** follow KTD13 and KTD14. The three process-wide `agentConfig.enabled` branches in `sessions.handlers.ts` become per-request and per-session. U12 adds the worker-proof check to this handler. The first `message`, when present, is sent with the start.
 
 **Patterns to follow:** `src/db/repositories/recent-dirs.repository.ts`; zod schemas under `src/schemas/`.
 
@@ -902,7 +916,6 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 - An unknown body key returns 400 `INVALID_BODY`, as today.
 - When the orchestrator is unreachable the answer is 503 `TEMPORAL_UNAVAILABLE` and no session remains in the store.
 - A start with `message` delivers the message as the first run.
-- Covers AE25. With no worker proof, `flow: "build-feature"` is refused with the reason and `flow: "default"` starts.
 
 **Verification:** a terminal session and a multi-agent session run side by side on one streamer.
 
@@ -914,18 +927,21 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Dependencies:** U11.
 
-**Files:** `src/api/routes/flows.routes.ts` (new), `src/api/app.ts`, `src/api/routes/misc.routes.ts`, `src/agent/agent-client.ts`, `src/services/security/capabilities.ts`, `contracts/shared.schema.json`, `docs/api-reference.md`, `__tests__/agent/flows-route.test.ts` (new), `__tests__/capabilities.test.ts`, `__tests__/contracts/shared-contracts.test.ts`.
+**Files:** `src/api/routes/flows.routes.ts` (new), `src/api/app.ts`, `src/api/routes/misc.routes.ts`, `src/agent/agent-client.ts`, `src/agent/handle-start-agent-session.ts`, `src/agent/errors.ts`, `src/services/security/capabilities.ts`, `contracts/shared.schema.json`, `docs/api-reference.md`, `__tests__/agent/flows-route.test.ts` (new), `__tests__/agent/handle-start-agent-session.test.ts`, `__tests__/capabilities.test.ts`, `__tests__/contracts/shared-contracts.test.ts`.
 
-**Approach:** follow KTD15. `ROUTE_CAPABILITIES` gains `/api/flows` under `history:read`, or the capabilities test fails. The info field is written conditionally, as `handoff` is. Run `npm run update-schema` for the contract.
+**Approach:** follow KTD15. `ROUTE_CAPABILITIES` gains `/api/flows` under `history:read`, or the capabilities test fails. The info field is written only while `MULTI_AGENT_FLOW` is on, as `handoff` is written conditionally, and it is `false` until a catalogue read succeeds. The start handler from U11 reads the catalogue before it writes a row for a flow other than `default`: a failed read refuses the start and sets the flag back to `false`, and a name the catalogue does not list is refused with 400. `default` starts without a read. Run `npm run update-schema` for the contract.
 
 **Patterns to follow:** `src/api/routes/recent-dirs.routes.ts`; the `handoff` block in `misc.routes.ts`.
 
 **Test scenarios:**
 
-- Covers AE25. Before any catalogue read succeeds, `GET /api/info` has no `flows` field; after one succeeds it has `flows: true`.
+- Covers AE25. With `MULTI_AGENT_FLOW` on, `GET /api/info` has `flows: false` before any catalogue read succeeds and `flows: true` after one; with `MULTI_AGENT_FLOW` off it has no `flows` field.
 - `GET /api/flows` returns flows with steps and roles with `mayAsk`.
 - With no worker, `GET /api/flows` answers 503 with a code within the time limit.
-- A worker released before this work does not know the catalogue workflow: the route answers 503 and the info flag stays absent.
+- A worker released before this work does not know the catalogue workflow: the route answers 503 and the info flag stays `false`.
+- Covers AE25. With no worker, or only a worker released before this work, a start with `flow: "build-feature"` is refused with the reason and writes no row, and a start with `flow: "default"` succeeds.
+- A start naming a flow the catalogue does not list answers 400 with a code, writes no row and starts no workflow.
+- After one successful read, a start with `flow: "build-feature"` whose catalogue read fails is refused, and `GET /api/info` reports `flows: false` again.
 
 **Verification:** the route appears in `docs/api-reference.md` and the contract test passes.
 
@@ -939,7 +955,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Files:** `src/api/routes/progress.routes.ts`, `src/server-wiring.ts`, `src/session-store.ts`, `src/types.ts`, `src/services/push/waitingInputNotifier.ts`, `src/services/push/notificationCopy.ts`, `__tests__/agent/progress-route.test.ts`, `__tests__/agent/multi-agent-current-turn.test.ts`, `__tests__/agent/multi-agent-readback.test.ts`.
 
-**Approach:** follow KTD16. `stageToRole` gives way to the role the event carries, with today's mapping as the fallback when it carries none. The session keeps the latest `flow`, `step` and `ending`, and writes the ending to `agent_runs`.
+**Approach:** follow KTD16. `stageToRole` gives way to the role the event carries, with today's mapping as the fallback when it carries none. The session keeps the latest `flow`, `step` and `ending`, and writes the ending to `agent_runs`. A decision's notification uses fixed, localized copy, as `notificationCopy.ts` requires today: it carries no question, option label, flow name or step label.
 
 **Test scenarios:**
 
@@ -948,6 +964,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 - An event whose `step.kind` the streamer has never seen is forwarded unchanged.
 - A final event with `ending: 'stopped'` releases the turn lock and stores `stopped` on the row.
 - A decision card sends one needs-you notification; a duplicate event sends none.
+- The notification's title and body contain none of the card's question, its option labels, the flow's name or the step's label.
 
 **Verification:** the streamer's source names no step id and no kind.
 
@@ -961,13 +978,16 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Files:** `src/api/handlers/sessions.handlers.ts`, `src/agent/handle-stop-agent-run.ts` (new), `src/agent/agent-client.ts`, `src/agent/signoff-prompt.ts`, `docs/multi-agent-mode.md`, `docs/api-reference.md`, `__tests__/agent/handle-stop-agent-run.test.ts` (new), `__tests__/agent/agent-gate-answer.test.ts`.
 
-**Approach:** `POST /api/sessions/:id/cancel` answers 400 for a multi-agent session today. Give `handleCancel` an agent arm when `session.currentTurnId !== undefined`: close the open card through `closeGate`, then send the stop signal (KTD9, KTD18). `/stop` keeps ending the session.
+**Approach:** `POST /api/sessions/:id/cancel` answers 400 for a multi-agent session today. Give `handleCancel` an agent arm when `session.currentTurnId !== undefined`. It sends the stop signal to the session workflow with the turn id (KTD9) and closes the open card through `closeGate` only after Temporal accepts the signal (KTD18), so a stop that fails leaves the card answerable. When the run has sent no event yet, the streamer also ends the run itself: it stores `stopped`, releases the turn lock and broadcasts the final frame, so the message box opens whether or not a worker is running (AE25), and it drops and logs any later event for that turn. When the run's events carry no `flow`, the worker was released before this work and cannot stop a run: the route answers 409 with a code and leaves the card open. `/stop` keeps ending the session.
 
 **Patterns to follow:** the idempotent shape of `handle-end-agent-session.ts`.
 
 **Test scenarios:**
 
-- Covers AE16. A cancel while a card is open closes the card, sends the stop signal, and a later answer to that card gets 409 `gate_closed`.
+- Covers AE16. A cancel while a card is open sends the stop signal to the session workflow with the turn id, then closes the card, and a later answer to that card gets 409 `gate_closed`.
+- When Temporal does not accept the signal, the route answers 503, the card stays open and an answer to it still reaches the run.
+- Covers AE25. A cancel for a run that has sent no event stores `stopped`, releases the turn lock and broadcasts the final frame; a later event for that turn is dropped and logged, and the session accepts the next message.
+- A cancel for a run whose events carry no `flow` answers 409 with a code, sends no signal and leaves the card open.
 - A cancel with no run in progress answers success and sends nothing.
 - A cancel on a terminal session still sends the interrupt, as today.
 - Two cancels in a row send one signal's worth of effect and both answer success.
@@ -980,19 +1000,22 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Requirements:** R23, R42, R45, R46, R53, F6.
 
-**Dependencies:** U14.
+**Dependencies:** U12, U14.
 
 **Files:** `src/api/routes/sessions.routes.ts`, `src/agent/handle-run-state.ts` (new), `src/agent/handle-send-agent-input.ts`, `src/agent/agent-client.ts`, `src/agent/conversation-writer.ts`, `src/session-registry-boot.ts`, `src/api/routes/flows.routes.ts`, `docs/api-reference.md`, `__tests__/agent/handle-run-state.test.ts` (new), `__tests__/agent/handle-send-agent-input.test.ts`, `__tests__/agent/agent-restart-recovery.test.ts` (new).
 
-**Approach:** add `GET /api/sessions/:id/run` (the latest run's state from `runState`) and `GET /api/sessions/:id/run/attempts/:step/:attempt` (one attempt's output), both under the existing `history:read` class for session routes. On boot, re-register each `agent_runs` session and read its run state again (KTD14). When the orchestrator is unreachable or the run is past retention, the route returns the stored status marked stale. The input body gains an optional `rerun` of `start` or `continue`, forwarded in the `userInput` signal, and the conversation file records the button's label as the person's line (KTD12). A query parameter on the session list returns a folder's sessions whose row's ending is not `finished`.
+**Approach:** add `GET /api/sessions/:id/run` (the latest run's state from `runState`) and `GET /api/sessions/:id/run/attempts/:step/:attempt` (one attempt's output), both under the existing `history:read` class for session routes. On boot, re-register each `agent_runs` session before the progress route accepts posts, because the worker's sender treats a 404 for an unknown session as final, and read its run state again (KTD14). The row holds the latest run's turn id, so the read knows which run to ask about with no worker running. One function brings a session in line with a run state: it registers the open card, sets or releases the turn lock and updates the row. It runs at boot, again with backoff when the boot read fails, and after every successful read of the run route, so a streamer that started while the orchestrator was unreachable recovers when the orchestrator returns, and one lost final event is corrected by the next read. When the orchestrator is unreachable or the run is past retention, the route returns the stored status marked stale. The input body gains an optional `rerun` of `start` or `continue` with the id of the run it refers to, forwarded in the `userInput` signal, and the conversation file records the button's label as the person's line (KTD12). A query parameter on the session list returns a folder's sessions whose row's ending is not `finished`. The conversation read that "Resume" uses returns the flow name and version of that conversation's latest `agent_runs` row, which the picker preselects (R53).
 
 **Test scenarios:**
 
 - Covers AE7. After a restart with a run waiting on a decision, the session is back in the store, the open card is registered, and an answer reaches the run.
 - Covers AE17. The run route returns the attempt records, and the attempt route returns one output.
 - Covers AE15. A run past retention returns the stored ending with a marker that the step list is no longer available.
-- Covers AE19. An input with `rerun: "continue"` and no text sends the signal with the choice and writes the label to the conversation.
+- Covers AE19. An input with `rerun: "continue"`, the run's id and no text sends the signal with the choice and the id and writes the label to the conversation.
 - Covers AE26. The not-finished list for a folder returns the session whose run stopped and omits the one whose run finished.
+- Covers AE26. The read for a conversation that last ran `fix-website` returns that flow's name and version; a conversation with no row returns none.
+- The streamer boots while the orchestrator is unreachable with a run waiting on a decision: the session is registered at once, a progress post for it is accepted, and once the orchestrator answers, the open card is registered and an answer reaches the run.
+- A run whose final event was lost shows as running until the next read of the run route, which stores the ending and releases the turn lock.
 
 **Verification:** killing and restarting the streamer mid-run loses no card.
 
@@ -1006,12 +1029,13 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Files:** `src/schemas/prompt.schema.ts`, `src/services/prompts/promptRegistry.ts`, `src/agent/signoff-prompt.ts`, `src/api/routes/sessions.routes.ts`, `__tests__/prompt-schema.test.ts`, `__tests__/prompt-answer-route.test.ts`, `__tests__/agent/agent-signoff-prompts.test.ts`, `__tests__/push-gate-answers.test.ts`.
 
-**Approach:** follow KTD17 for decisions. The card's event says which options accept a note; the prompt draft carries that, and the adapter forwards `text` beside `optionIndex`.
+**Approach:** follow KTD17 for decisions. An option accepts a note exactly when its action tries again (KTD17). The card's event marks those options; the prompt draft carries that, and the adapter forwards `text` beside `optionIndex`.
 
 **Test scenarios:**
 
 - Covers AE10. "Request changes" with the note "shorter" reaches the orchestrator as that option's index and the text.
 - An option with text on a question that allows no note is rejected, as today.
+- On one card, text with "Request changes" is accepted and text with "Approve" or "Stop" is rejected.
 - Text alone on a decision is rejected (R6).
 - An answer from a notification action, which carries no text, still works.
 
@@ -1048,7 +1072,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Files:** `package.json`, `package-lock.json`, `ios/Podfile.lock`, `types/api.ts`, `services/api-client.ts`, `services/ws-client.ts`, `__tests__/unit/services/ws-client.test.ts`.
 
-**Approach:** add `@threadbase-sh/agent-types` 1.2.x and replace the hand-written stage and event copies in `types/api.ts` with imports. Add client functions for the flows list, the run state, one attempt's output, stop, and the start body's `flow`, `message` and `idempotencyKey`. Add `flows` to the server-info type. A dependency change needs `bundle exec pod install` and the three files committed together, per `CLAUDE.md`.
+**Approach:** add `@threadbase-sh/agent-types` 1.2.x and replace the hand-written stage and event copies in `types/api.ts` with imports. Add client functions for the flows list, the run state, one attempt's output, stopping a run through the cancel route (`POST /api/sessions/:id/cancel`, never `/stop`, which ends the session), and the start body's `flow`, `message` and `idempotencyKey`. Add the optional boolean `flows` to the server-info type. A dependency change needs `bundle exec pod install` and the three files committed together, per `CLAUDE.md`.
 
 **Test scenarios:**
 
@@ -1068,7 +1092,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Files:** `components/browse/FlowPicker.tsx` (new), `components/browse/FlowPicker.stories.tsx` (new), `hooks/useFlows.ts` (new), `app/browse.tsx`, `app/session/new.tsx`, `app/conversation/[id].tsx`, `components/browse/RecentDirsModal.tsx`, `hooks/useBrowse.ts`, `locales/<lang>/common.json` for en, he, ar and ru, `__tests__/unit/components/browse/FlowPicker.test.tsx` (new), `__tests__/e2e/session-new-start.test.tsx`, `__tests__/e2e/browse-provider-flow.test.tsx`.
 
-**Approach:** follow KTD20. `handleStartFromRecent` in `app/browse.tsx` skips added steps today, so the picker is wired into it explicitly. "Resume" on a Recent folder opens the folder's not-finished list from the streamer; picking a session opens it. `useStartSession` has `retry: false`, and the key is made where the start is triggered so a manual retry reuses it.
+**Approach:** follow KTD20. `handleStartFromRecent` in `app/browse.tsx` skips added steps today, so the picker is wired into it explicitly. "Resume" on a Recent folder opens the folder's not-finished list from the streamer; picking a session opens it. "Resume" on a conversation preselects the flow that the conversation's read returns (U15). `useStartSession` has `retry: false`, and the key is made where the start is triggered so a manual retry reuses it.
 
 **Patterns to follow:** `components/browse/ProviderSelector.tsx`.
 
@@ -1076,7 +1100,8 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 - With the setting on and `serverInfo.flows` true, choosing a project shows the picker with each flow's name, description and step count and `default` selected.
 - With `serverInfo.flows` absent, or the setting off, no picker shows and the start body has no `flow`.
-- Covers AE25. A flows list that is empty or fails to load says so and offers `default` alone.
+- Covers AE25. With `serverInfo.flows` false, or a flows list that is empty or fails to load, the picker says so, offers `default` alone, and the start body has `flow: "default"`.
+- The not-finished list shows a loading row, a line when the folder has none, and a line with a retry when it fails to load.
 - Covers AE26. "Resume" on a conversation that last ran `fix-website` shows the picker with `fix-website` selected; a tap on a Recent folder shows the picker; "Resume" on that folder lists its not-finished sessions.
 - Two taps on start, and a retry after a network error, send the same `idempotencyKey`.
 - Flow names and descriptions render as plain text in a right-to-left language without mirroring Latin names.
@@ -1118,14 +1143,15 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Files:** `components/conversation/MultiAgentConversationView.tsx`, `components/conversation/RunEndedRow.tsx` (new, with a story), `hooks/useSessionActions.ts`, `app/session/[id].tsx`, `locales/<lang>/conversation.json`, `__tests__/unit/components/conversation/MultiAgentConversationView.test.tsx`, `__tests__/integration/components/SessionScreen.multiAgent.test.tsx`.
 
-**Approach:** the header's `session-stop-button` sends Esc, which is wrong for a multi-agent session, so on these sessions it calls the stop route. The ended row shows finished, stopped, or failed with the step and the reason, the overruled checks (R50), and for a stopped or failed run the two buttons, which send the `rerun` choice (U15). A run with no event yet shows "waiting for the worker". A stale run state shows the last known state and says it may be out of date.
+**Approach:** the header's `session-stop-button` sends Esc, which is wrong for a multi-agent session, so on these sessions it calls the cancel route (`POST /api/sessions/:id/cancel`), and never `/stop`, which ends the session. A stop the streamer refuses shows the reason and leaves the screen as it was. The ended row shows finished, stopped, or failed with the step and the reason, the overruled checks (R50), and for a stopped or failed run the two buttons, which send the `rerun` choice (U15). A run with no event yet shows "waiting for the worker". A stale run state shows the last known state and says it may be out of date.
 
 **Test scenarios:**
 
 - Covers AE16. Stop while a card is open removes the card, shows "stopped" and enables the message box.
-- Covers AE19. A stopped run past its first step shows both buttons with the step's label; tapping "Continue from" sends `rerun: "continue"` and no text.
+- Covers AE19. A stopped run past its first step shows both buttons with the step's label; tapping "Continue from" sends `rerun: "continue"` with that run's id and no text.
 - A run stopped at its first step, and a finished run, show no buttons.
-- Covers AE25. A run with no frame yet shows "waiting for the worker" and a stop button that calls the stop route.
+- Covers AE25. A run with no frame yet shows "waiting for the worker" and a stop button that calls the cancel route; after the tap the session is still open and the message box sends a new message.
+- A stop refused with 409 shows the reason, and the open card stays answerable.
 - A failed run shows the failing step and the reason.
 - A stop tapped twice sends one request while the first is in flight.
 
@@ -1141,7 +1167,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Files:** `components/terminal/QuestionCard.tsx`, `hooks/useQuestionAnswer.ts`, `hooks/useSessionActions.ts`, `utils/mapPermissionToBlock.ts`, `types/api.ts`, `locales/<lang>/conversation.json`, `__tests__/unit/components/terminal/QuestionCard.test.tsx`, `__tests__/unit/hooks/useQuestionAnswer.test.tsx`, `__tests__/unit/hooks/useSessionActions.answerPermission.test.tsx`.
 
-**Approach:** an option the card marks as accepting a note opens a text field before it is sent, and the answer carries the option and the text (KTD17). `answerPermission` gains optional `text`. The where-to-start card (R46) and "what now?" (R50) arrive as ordinary decisions and need no layout of their own beyond their prompt.
+**Approach:** an option the card marks as accepting a note, which is every option that tries again (KTD17), opens a text field before it is sent, and the answer carries the option and the text (KTD17). `answerPermission` gains optional `text`. The where-to-start card (R46) and "what now?" (R50) arrive as ordinary decisions and need no layout of their own beyond their prompt.
 
 **Test scenarios:**
 
@@ -1184,7 +1210,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Files:** `src/activities/agents.ts`, `src/runtimes/agent-sdk.ts`, `src/engine/flow.ts`, `src/threadbase/flow-run.ts`, `src/threadbase/flow.ts`, `scripts/record-run.ts`, `test/engine/flow.test.ts`, `test/threadbase/question.test.ts` (new); in `threadbase-agent-types`: `fixtures/build-feature-run.json`.
 
-**Approach:** an agent step whose role may ask returns either a result or a question with suggested answers, through a structured output like `VERDICT_SCHEMA`. `runRole` never passes `resume` today; it now does, with the session id of the asking attempt. The question opens as a card with a "Stop the run" option, waits 24 hours as R16 states, and its pair is stored for the run (KTD6). A checking step never opens a question (R43). The recorded run is made again with one question.
+**Approach:** an agent step whose role may ask returns either a result or a question with suggested answers, through a structured output like `VERDICT_SCHEMA`. `runRole` never passes `resume` today; it now does, with the session id of the asking attempt. The question opens as a card with a "Stop the run" option, waits 24 hours as R16 states, and its pair is stored for the run (KTD6). A checking step never opens a question (R43). The recorded run is made again with one question. Runs of the code released in phase 2 may be open on a worker, so each change here to the commands a workflow issues goes behind `patched()` or an input field (U10).
 
 **Test scenarios:**
 
@@ -1195,8 +1221,9 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 - A checking step run by a role that may ask returns a verdict and opens no card.
 - An unanswered question follows R16 after 24 hours.
 - A text-only answer is accepted for a question and rejected for a decision (R6).
+- The eight histories from U4 and the three from U10 still replay.
 
-**Verification:** the re-recorded fixture replays in the streamer's and the app's recorded-run tests.
+**Verification:** the types release that carries the re-recorded fixture is out before U25 and U26 start.
 
 ### U25. Question prompts (`threadbase-streamer`)
 
@@ -1206,16 +1233,16 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Dependencies:** U17, U24.
 
-**Files:** `src/agent/signoff-prompt.ts`, `src/api/routes/progress.routes.ts`, `src/services/push/waitingInputNotifier.ts`, `src/services/push/notificationCopy.ts`, `__tests__/agent/agent-question-prompts.test.ts` (new), `__tests__/push-gate-answers.test.ts`.
+**Files:** `src/agent/signoff-prompt.ts`, `src/api/routes/progress.routes.ts`, `src/services/push/waitingInputNotifier.ts`, `src/services/push/notificationCopy.ts`, `__tests__/agent/agent-question-prompts.test.ts` (new), `__tests__/push-gate-answers.test.ts`, `__tests__/agent/recorded-run.test.ts`, `package.json` (the types release with the re-recorded run).
 
-**Approach:** follow KTD17. The push notification for a question carries no Allow and Deny actions, because its answer may be text.
+**Approach:** follow KTD17. The push notification for a question carries no Allow and Deny actions, because its answer may be text. Its copy is fixed and localized and carries neither the question nor a suggested answer, as `notificationCopy.ts` requires today.
 
 **Test scenarios:**
 
 - A question registers a prompt with `intent: "question"` and `allowOther: true`, and a text answer reaches the orchestrator as text.
 - The legacy `permission` frame of a question lists the suggested answers and "Stop"; a question with no suggestions lists "Stop" alone.
 - A build released before this work that taps "Stop" on that frame stops the run.
-- The question's notification has no action buttons.
+- The question's notification has no action buttons, and its title and body contain neither the question nor a suggested answer.
 
 **Verification:** the recorded-run test passes with the re-recorded fixture.
 
@@ -1227,9 +1254,9 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Dependencies:** U23, U25.
 
-**Files:** `components/terminal/QuestionCard.tsx`, `components/conversation/MultiAgentConversationView.tsx`, `hooks/useActiveQuestion.ts`, `utils/mapPromptToBlock.ts`, `locales/<lang>/conversation.json`, `__tests__/unit/components/terminal/QuestionCard.test.tsx`, `__tests__/integration/components/QuestionCardTerminalRows.test.tsx`, `e2e/mock-server.js`.
+**Files:** `components/terminal/QuestionCard.tsx`, `components/conversation/MultiAgentConversationView.tsx`, `hooks/useActiveQuestion.ts`, `utils/mapPromptToBlock.ts`, `locales/<lang>/conversation.json`, `__tests__/unit/components/terminal/QuestionCard.test.tsx`, `__tests__/integration/components/QuestionCardTerminalRows.test.tsx`, `__tests__/unit/components/conversation/RecordedRun.test.tsx`, `e2e/mock-server.js`, `package.json`, `package-lock.json` and `ios/Podfile.lock` (the types release with the re-recorded run).
 
-**Approach:** the multi-agent view passes `ignorePromptContract: true` today, so it never shows the typed-answer row. It stops ignoring the contract. `offerTerminalRows` shows "Type something." only when both the other-answer and the chat handlers exist, so the card gains a way to show the first without the second. The card's cancel slot reads "Stop the run" and calls the stop route.
+**Approach:** the multi-agent view passes `ignorePromptContract: true` today, so it never shows the typed-answer row. It stops ignoring the contract. `offerTerminalRows` shows "Type something." only when both the other-answer and the chat handlers exist, so the card gains a way to show the first without the second. The card's cancel slot reads "Stop the run" and calls the cancel route, as the header's stop button does (U21).
 
 **Test scenarios:**
 
@@ -1237,6 +1264,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 - Covers AE4. A typed answer is sent as text with the question's id.
 - A question with no suggestions shows "Type something." and "Stop the run".
 - A terminal session's question card still shows "Chat about this".
+- Replaying the re-recorded fixture shows the question card and then its answer.
 
 **Verification:** the Maestro flows `e2e/question_terminal_rows.yaml` and `e2e/question_card_lifecycle.yaml` still pass.
 
@@ -1248,11 +1276,11 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Requirements:** R26, R41, R3.
 
-**Dependencies:** U17.
+**Dependencies:** U12, U17.
 
 **Files:** `src/schemas/start-session.schema.ts`, `src/agent/handle-start-agent-session.ts`, `src/agent/errors.ts`, `docs/api-reference.md`, `__tests__/agent/handle-start-agent-session.test.ts`.
 
-**Approach:** the handler validates a `definition` with the types package's validator, using the role names from the catalogue (KTD15) and the `submitted` flag (KTD4), before it writes a row or calls Temporal. The orchestrator validates again at session start (R9).
+**Approach:** the handler reads the catalogue as U12 does for a named flow, and a failed read refuses the start. It validates a `definition` with the types package's validator, using the role names from that read (KTD15) and the `submitted` flag (KTD4), before it writes a row or calls Temporal. The orchestrator validates again at session start (R9).
 
 **Test scenarios:**
 
@@ -1261,6 +1289,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 - A body with both `flow` and `definition` is refused.
 - A definition with `timeout` is refused with `NOT_ALLOWED_WHEN_SUBMITTED`.
 - A rejected definition binds no retry key: the same key with a corrected definition starts.
+- With no worker, or only a worker released before this work, a start carrying a definition is refused with the worker-proof code and writes no row.
 
 **Verification:** the streamer and the orchestrator return the same faults for the same definition.
 
@@ -1274,14 +1303,17 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Files:** `src/api/routes/run-requests.routes.ts` (new), `src/api/app.ts`, `src/db/repositories/agent-runs.repository.ts`, `src/services/security/capabilities.ts`, `src/api/routes/ws.routes.ts`, `src/services/push/notificationCopy.ts`, `contracts/shared.schema.json`, `docs/api-reference.md`, `__tests__/agent/run-requests.test.ts` (new), `__tests__/capabilities.test.ts`.
 
-**Approach:** follow KTD21. Routes: create a request, read one, list the pending ones, and answer one. The answer route is Hono-native so it can read the principal, and it refuses a `legacy` principal, which is what the shared key and loopback without auth resolve to. A pending request is broadcast to the app and sends a notification. Approval starts the session exactly as U11 does.
+**Approach:** follow KTD21. Routes: create a request, read one, list the pending ones, and answer one. In `requiredCapability()` the reads need `history:read` and the create and the answer need `session:control`, the split `/api/saved-items` has today (R27). The create route passes the session-start rate limit, `checkSessionStartRateLimit`, before it writes a row, because only the start handler calls that limit today and each request reaches the phone as a notification. The answer route is Hono-native so it can read the principal. It refuses a `legacy` principal, which is what the shared key and loopback without auth resolve to, and a device that lacks `session:control`. The read returns each step's kind, role and instructions, since the approval shows the roles (R25). A pending request is broadcast to the app and sends a notification whose copy is fixed and localized: it carries no project path, flow name, first message or instructions. Approval starts the session exactly as U11 does, and a start the handler refuses, such as a failed catalogue read (U12), reports `failed_to_start`.
 
 **Test scenarios:**
 
 - Covers AE6. A refused request reports `refused`, one left for 30 minutes reports `expired`, and neither starts a workflow.
 - An approval from a `device` principal starts the session and the request reports `started` with the session id.
 - Covers AE13. An approval from the shared key is refused with 403, whatever capabilities the key holds, and the request stays `awaiting_approval`; a later approval from a paired device starts the session.
-- Covers AE14. A request made from a submitted definition returns its steps with their instructions in full when the app reads it, and after approval the step's role receives them together with its own.
+- Covers AE14. A request made from a submitted definition returns each step's kind, role and instructions in full when the app reads it, and after approval the step's role receives them together with its own.
+- A create past the session-start rate limit answers 429 and leaves no row, no broadcast and no notification.
+- An answer from a device that holds only `history:read` is refused with 403 `MISSING_CAPABILITY`, and the request stays `awaiting_approval`.
+- The request's notification contains none of the project path, the flow's name, the first message or a step's instructions.
 - Covers AE12. The same key and body sent twice returns one pending request and one broadcast to the app; after approval the same key returns the started session; the same key with a different first message is refused; the same key after `refused` returns `refused`.
 - A start that fails after approval reports `failed_to_start` with a code and a reason.
 - Pending requests survive a streamer restart with their expiry.
@@ -1323,14 +1355,14 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Files:** `components/sessions/now/StartApprovalCard.tsx` (new, with a story), `hooks/useRunRequests.ts` (new), `services/api-client.ts`, `services/push.ts`, `app/_layout.tsx`, `locales/<lang>/common.json`, `e2e/mock-server.js`, `__tests__/unit/components/sessions/StartApprovalCard.test.tsx` (new), `__tests__/unit/services/push.test.ts`.
 
-**Approach:** the card shows the project, the flow's name and step count, the first message and the expiry (KTD21). For a submitted definition it also lists each step with its instructions in full, since the person approves text an agent wrote (R40). `selectCredential(server).kind === 'shared'` tells a shared-key sign-in, in which case both buttons are disabled and a line says the phone must be paired. The notification for a request carries no session id, so `sessionRouteFromNotificationData` gains a route to the card.
+**Approach:** the card shows the project, the flow's name and step count, the first message and the expiry (KTD21). For a submitted definition it also lists each step with its role and its instructions in full, since the person approves text an agent wrote (R25, R40). `selectCredential(server).kind === 'shared'` tells a shared-key sign-in, in which case both buttons are disabled and a line says the phone must be paired. The notification for a request carries no session id, so `sessionRouteFromNotificationData` gains a route to the card.
 
 **Patterns to follow:** `components/sessions/now/LiveCard.tsx`.
 
 **Test scenarios:**
 
 - Two pending requests show oldest first.
-- Covers AE14. A request made from a submitted definition shows each step's instructions in full, scrollable when they pass one screen.
+- Covers AE14. A request made from a submitted definition shows each step's role beside its label and its instructions in full, scrollable when they pass one screen.
 - Approve calls the answer route and the card is replaced by the started session; refuse removes the card.
 - With a shared-key sign-in both buttons are disabled and the pairing line shows.
 - A request that expires while on screen disappears.
@@ -1345,7 +1377,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 Each repository's checks run from that repository's worktree and must pass before its unit is done.
 
 - `threadbase-agent-types`: `npm test` and `npm run build`.
-- `threadbase-multi-agent-orchestration`: `npm run typecheck` and `npm test`. The test run includes the replay of all recorded histories (U4) and the `default` comparison (U7).
+- `threadbase-multi-agent-orchestration`: `npm run typecheck` and `npm test`. The test run includes the replay of all recorded histories (U4, U10) and the `default` comparison (U7).
 - `threadbase-streamer`: `npm run lint && npm test`, and `npm run update-schema` with no resulting diff after a contract change. The MCP e2e test runs only against a build.
 - `threadbase-mobile`: `npm run lint`, `npm run typecheck`, `npm run test:ci` and `npm run test:scripts`, and the `test:e2e:mock` Maestro list for U23 and U26.
 
@@ -1355,9 +1387,9 @@ For the validator (U2) and the loop (U6), break each non-trivial changed line on
 
 Across repositories, one manual pass per phase on a real phone and a local stack:
 
-- After phase 4: start `build-feature` from the phone, let a check send the work back, answer a decision with a note, close and reopen the app mid-run, stop the run, and continue from the stopped step. Then run `default` from a build released before this work.
+- After phase 4: start `build-feature` from the phone, let a check send the work back, answer a decision with a note, close and reopen the app mid-run, stop the run, and continue from the stopped step. Then add `fix-website.yaml` to the worker host's flows directory and start it from the phone with nothing built, released or restarted in between (Success Criterion 1). Then start `default` from the new build, and follow that run and answer its card from an app build released before this work, which cannot start a multi-agent session on the new streamer (KTD25).
 - After phase 5: answer an agent's question with a typed answer, and stop a run from a question card.
-- After phase 6: call `start_run` from an MCP client, approve it on a paired phone, read it with `get_run`, and confirm a shared-key sign-in cannot approve.
+- After phase 6: call `start_run` from an MCP client with a definition that none of the four components has seen, approve it on a paired phone, read it with `get_run`, and confirm a shared-key sign-in cannot approve.
 
 ---
 
@@ -1365,7 +1397,7 @@ Across repositories, one manual pass per phase on a real phone and a local stack
 
 - Every requirement from R1 to R54 is covered by a passing test that its unit names, and AE1 to AE28 each have a test scenario.
 - `default` emits the same events as today's pipeline, shown by the comparison test, with the two intended differences in R34 and R49.
-- Every history recorded from today's code still replays.
+- Every history recorded from today's code still replays, and so does every history U10 recorded from the new run workflow.
 - The recorded `build-feature` run replays in the orchestrator, the streamer and the app.
 - An app build released before this work shows a run of any flow and can answer every card it is shown.
 - Each repository's checks in the Verification Contract pass, and the three manual passes are done.
