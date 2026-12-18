@@ -177,7 +177,7 @@ flowchart TB
 - R52. The streamer reports flow support in `GET /api/info` only after it has read the flow list from a worker once. Until then it refuses a start that names a flow other than `default` and gives the reason, and `default` still starts. A run that has sent no event yet shows "waiting for the worker" with a stop button.
 - R53. "Resume" on an old conversation and a tap on a folder in "Recent" both show the flow picker, and a resumed conversation preselects the flow it last ran. "Resume" on a Recent folder lists that folder's sessions that did not finish. Assumption: a session did not finish when its latest run stopped, failed, or is still running or waiting.
 - R54. A question and its answer are kept for the run and given to every later attempt of the asking step and to every later step.
-- R55. The orchestrator ships a second flow, `build-feature`. A spec writer turns the request into a spec, and a person approves it or sends it back with a note before any later step runs. An unanswered approval stops the run. The later checking steps receive the approved spec.
+- R55. The orchestrator ships a second flow, `build-feature`. A spec writer turns the request into a spec that quotes it. A reviewer sends an incomplete spec back to the writer, and a person approves it or sends it back with a note before the design and later steps run. An unanswered approval stops the run. The later checking steps receive the approved spec.
 
 ### Key Flows
 
