@@ -759,7 +759,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** an engine loop that runs steps in order and lets a checking step or a decision send the work back.
 
-**Requirements:** R11, R12, R13, R14, R15, R49, R50.
+**Requirements:** R11, R12, R13, R14, R15, R49, R50, F2.
 
 **Dependencies:** U4.
 
@@ -788,7 +788,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** a session bound to a flow runs each message through the new loop and emits events that old and new readers accept.
 
-**Requirements:** R5, R8, R9, R10, R34, R35, R49, R50, R51.
+**Requirements:** R5, R8, R9, R10, R34, R35, R49, R50, R51, F1.
 
 **Dependencies:** U5, U6.
 
@@ -805,6 +805,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 - Covers AE24. A run whose definition names a role removed since session start fails before its first step with `terminal_failure` naming the role and the step, and the session accepts the next message.
 - A session started with no `flow` runs `pipelineWorkflow`, and all eight recorded histories replay.
 - The definition survives `continueAsNew`: the run after it uses the same steps.
+- Covers AE11. A `fix-website` run gives `spec` its step's instructions and the first message, `fix` the spec, and `review` the spec and the fix; when `review` rejects, `fix` runs again with the spec and the reviewer's notes, then `review` and `tests` run again, and the run ends as finished when both approve.
 - A `build-feature` run emits `step.id`, `step.label`, `step.kind`, `step.position`, `step.attempt` and `step.role` on every event, with `stage` `processing`, `rework` and `review` as KTD8 states.
 
 **Verification:** an event consumer that knows only `stage` reads a `build-feature` run without error.
@@ -813,7 +814,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** a run can be stopped at any point, says how it ended, and can be read back while Temporal keeps it.
 
-**Requirements:** R17, R18, R42, R44, R45, R48.
+**Requirements:** R17, R18, R42, R44, R45, R48, F5.
 
 **Dependencies:** U7.
 
@@ -883,7 +884,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** a start that names a flow creates a multi-agent session bound to it, once per retry key.
 
-**Requirements:** R19, R20, R38, R52.
+**Requirements:** R19, R20, R38, R52, F1.
 
 **Dependencies:** U3.
 
@@ -954,7 +955,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** the person can stop a run without ending the session.
 
-**Requirements:** R24, R44, R48.
+**Requirements:** R24, R44, R48, F5.
 
 **Dependencies:** U13.
 
@@ -977,7 +978,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** the app can rebuild a run's screen at any time, and start a run from a stopped one.
 
-**Requirements:** R23, R42, R45, R46, R53.
+**Requirements:** R23, R42, R45, R46, R53, F6.
 
 **Dependencies:** U14.
 
@@ -999,7 +1000,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** an option can carry a note, end to end.
 
-**Requirements:** R6, R13.
+**Requirements:** R6, R13, F3.
 
 **Dependencies:** U13.
 
@@ -1061,7 +1062,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** the person chooses a flow whenever they start a multi-agent session.
 
-**Requirements:** R28, R38, R52, R53.
+**Requirements:** R28, R38, R52, R53, F1.
 
 **Dependencies:** U18.
 
@@ -1086,7 +1087,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** a run of any flow shows its steps and one card per attempt, and comes back complete after the app was away.
 
-**Requirements:** R29, R30, R35, R45.
+**Requirements:** R29, R30, R35, R45, F2, F6.
 
 **Dependencies:** U18.
 
@@ -1111,7 +1112,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** the person can stop a run, sees how it ended, and can start the next run from the stopped one.
 
-**Requirements:** R32, R37, R44, R46, R52.
+**Requirements:** R32, R37, R44, R46, R52, F5.
 
 **Dependencies:** U20.
 
@@ -1134,7 +1135,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** the person can add a note to an option, and "what now?" reads clearly.
 
-**Requirements:** R6, R31, R46, R50.
+**Requirements:** R6, R31, R46, R50, F3.
 
 **Dependencies:** U20.
 
@@ -1177,7 +1178,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** a role allowed to ask can end a step with a question and resume with the answer.
 
-**Requirements:** R16, R43, R47, R54, R7.
+**Requirements:** R16, R43, R47, R54, R7, F3.
 
 **Dependencies:** U10.
 
@@ -1201,7 +1202,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** an agent's question reaches every app build in a form it can answer.
 
-**Requirements:** R6, R16, R35, R47.
+**Requirements:** R6, R16, R35, R47, F3.
 
 **Dependencies:** U17, U24.
 
@@ -1222,7 +1223,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** the person answers an agent's question with a suggestion or their own words, or stops the run.
 
-**Requirements:** R31, R47.
+**Requirements:** R31, R47, F3.
 
 **Dependencies:** U23, U25.
 
@@ -1267,7 +1268,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** a start asked for by an agent waits for the person's approval on a paired phone.
 
-**Requirements:** R25, R27, R36, R38, R39.
+**Requirements:** R25, R27, R36, R38, R39, F4.
 
 **Dependencies:** U27.
 
@@ -1279,8 +1280,9 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 - Covers AE6. A refused request reports `refused`, one left for 30 minutes reports `expired`, and neither starts a workflow.
 - An approval from a `device` principal starts the session and the request reports `started` with the session id.
-- An approval from the shared key is refused with 403, whatever capabilities the key holds.
-- The same key and body sent twice returns one request; the same key after `refused` returns `refused`.
+- Covers AE13. An approval from the shared key is refused with 403, whatever capabilities the key holds, and the request stays `awaiting_approval`; a later approval from a paired device starts the session.
+- Covers AE14. A request made from a submitted definition returns its steps with their instructions in full when the app reads it, and after approval the step's role receives them together with its own.
+- Covers AE12. The same key and body sent twice returns one pending request and one broadcast to the app; after approval the same key returns the started session; the same key with a different first message is refused; the same key after `refused` returns `refused`.
 - A start that fails after approval reports `failed_to_start` with a code and a reason.
 - Pending requests survive a streamer restart with their expiry.
 
@@ -1290,7 +1292,7 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** an agent can list flows, ask for a run and read it.
 
-**Requirements:** R25, R26, R27, R41.
+**Requirements:** R25, R26, R27, R41, F4.
 
 **Dependencies:** U28.
 
@@ -1315,19 +1317,20 @@ Each repository's work happens in a worktree at `~/dev/worktrees/<repo>/<slug>`,
 
 **Goal:** the person approves or refuses a requested start on the phone.
 
-**Requirements:** R36, R39.
+**Requirements:** R36, R39, F4.
 
 **Dependencies:** U23, U28.
 
 **Files:** `components/sessions/now/StartApprovalCard.tsx` (new, with a story), `hooks/useRunRequests.ts` (new), `services/api-client.ts`, `services/push.ts`, `app/_layout.tsx`, `locales/<lang>/common.json`, `e2e/mock-server.js`, `__tests__/unit/components/sessions/StartApprovalCard.test.tsx` (new), `__tests__/unit/services/push.test.ts`.
 
-**Approach:** the card shows the project, the flow's name and step count, the first message and the expiry (KTD21). `selectCredential(server).kind === 'shared'` tells a shared-key sign-in, in which case both buttons are disabled and a line says the phone must be paired. The notification for a request carries no session id, so `sessionRouteFromNotificationData` gains a route to the card.
+**Approach:** the card shows the project, the flow's name and step count, the first message and the expiry (KTD21). For a submitted definition it also lists each step with its instructions in full, since the person approves text an agent wrote (R40). `selectCredential(server).kind === 'shared'` tells a shared-key sign-in, in which case both buttons are disabled and a line says the phone must be paired. The notification for a request carries no session id, so `sessionRouteFromNotificationData` gains a route to the card.
 
 **Patterns to follow:** `components/sessions/now/LiveCard.tsx`.
 
 **Test scenarios:**
 
 - Two pending requests show oldest first.
+- Covers AE14. A request made from a submitted definition shows each step's instructions in full, scrollable when they pass one screen.
 - Approve calls the answer route and the card is replaced by the started session; refuse removes the card.
 - With a shared-key sign-in both buttons are disabled and the pairing line shows.
 - A request that expires while on screen disappears.
