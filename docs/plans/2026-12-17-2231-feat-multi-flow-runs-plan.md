@@ -123,7 +123,7 @@ flowchart TB
 - R8. Flow definitions are files kept beside `roles.yaml`. Today's pipeline ships as the definition named `default`, and a start that names no flow runs `default`. `default` states today's decisions as they are: their labels, their actions, their 12-hour limits and the option each takes when its limit passes.
 - R9. The orchestrator validates the definition when a session starts and carries it in the workflow's input, so adding or changing a flow needs no change to workflow code. A session keeps the definition it started with.
 - R10. Every agent and checking step names its role, and the built-in fallback to the two default role names is removed.
-- R11. Each step receives the latest output of every earlier agent step, each named by its step id, along with the original request and the session's history. A checker's notes travel only with a send-back (R13).
+- R11. Each step receives the latest output of every earlier agent step, each named by its step id. An agent step also receives the original request and the session's history. A checking step receives those outputs and the work it checks, so it judges the request through them, such as through an approved spec (R55). A checker's notes travel only with a send-back (R13).
 - R12. A checking step can name an earlier agent step to return to and a limit on how many times it may do so. With no target named, the target is the nearest earlier agent step.
 - R13. On reject, the run returns to the target step with the checker's notes and then runs forward again through every step after it, so a fix is reviewed again before it is tested again. A person's "try again" follows the same rule. On a decision step the run returns to the nearest earlier agent step, and on a "what now?" decision to the checking step's target (R12). From there it runs forward again through every step after it, so each check runs on the changed work before a decision reopens.
 - R14. Each checking step counts its own rejections for the whole run. The count does not reset when the run passes through that step again.
@@ -177,6 +177,7 @@ flowchart TB
 - R52. The streamer reports flow support in `GET /api/info` only after it has read the flow list from a worker once. Until then it refuses a start that names a flow other than `default` and gives the reason, and `default` still starts. A run that has sent no event yet shows "waiting for the worker" with a stop button.
 - R53. "Resume" on an old conversation and a tap on a folder in "Recent" both show the flow picker, and a resumed conversation preselects the flow it last ran. "Resume" on a Recent folder lists that folder's sessions that did not finish. Assumption: a session did not finish when its latest run stopped, failed, or is still running or waiting.
 - R54. A question and its answer are kept for the run and given to every later attempt of the asking step and to every later step.
+- R55. The orchestrator ships a second flow, `build-feature`. A spec writer turns the request into a spec, and a person approves it or sends it back with a note before any later step runs. An unanswered approval stops the run. The later checking steps receive the approved spec.
 
 ### Key Flows
 
