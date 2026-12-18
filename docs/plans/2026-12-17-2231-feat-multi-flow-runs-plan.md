@@ -219,6 +219,27 @@ In this example the `tester` role would carry the test tools and the Playwright 
 - AE9. **Covers R29.** Given a flow whose steps have Hebrew and English labels, and one step whose kind was added after the app build was released, when the app is set to Hebrew, the steps show their Hebrew labels and the unknown kind shows as a generic row.
 - AE10. **Covers R13, R34.** Given a `default` run at its sign-off, when A1 picks "Request changes" with a note, the worker runs again with the note, the reviewer checks the new answer, and the sign-off reopens. Given `build-feature` with a sign-off added after `tests`, the same choice runs `dev`, `review` and `tests` again before the sign-off reopens.
 
+A second example, for a fix or a change to an existing website:
+
+```yaml
+name: fix-website
+steps:
+  - { id: inspect, role: inspector }
+  - { id: change,  role: developer }
+  - { id: review,  role: reviewer, onReject: { backTo: change, max: 2 } }
+  - { id: tests,   role: tester,   onReject: { backTo: change, max: 2 } }
+  - id: sign-off
+    ask: "Ship this change?"
+    options:
+      - { label: Approve,         action: continue }
+      - { label: Request changes, action: try again }
+      - { label: Stop,            action: stop }
+```
+
+`inspect` reads the site and names the files and the change. `tests` builds the site, runs its tests and checks the changed pages in Playwright. The site is the session's project folder, which the start call already carries. A role on the `agent-sdk` runtime reads that folder with the Read, Grep and Glob tools unless `roles.yaml` gives it more. Until the follow-up work lands (see Scope Boundaries), the roles can only read: the flow reads a site in a local folder and returns a reviewed change as text, and a person leaves `tests` out of the definition. Applying the change, running the tests and starting from a repository belong to that follow-up.
+
+- AE11. **Covers R1, R11, R13.** Given `fix-website` on a session whose project folder holds the site, when `review` and `tests` approve and A1 picks "Request changes" at `sign-off` with a note, `change` runs again with the note, `review` and `tests` run again, and `sign-off` reopens. "Approve" ends the run as finished.
+
 ### Success Criteria
 
 - A new flow file, with its own roles and step names, runs from the phone and through `start_run` with no code change in any of the three repositories between adding the file and running it.
@@ -253,7 +274,7 @@ Stages 1 to 4 make a flow defined in a file run from the phone. Stages 5 and 6 b
 - An event journal stored in the streamer. Run state is re-read from the orchestrator (R23).
 - Changing a session's flow after it starts.
 - Tool-permission prompts from agent steps. A role's permissions stay fixed in `roles.yaml`.
-- Roles that edit code or run tests on a real project, and the isolated place they run in. The orchestrator's `roles.code.yaml` is marked for a disposable container or VM today. Until this lands, a flow such as `build-feature` runs with roles that only write text.
+- Roles that edit code or run tests on a real project, and the isolated place they run in. The orchestrator's `roles.code.yaml` is marked for a disposable container or VM today. Until this lands, a flow such as `build-feature` runs with roles that only write text, and `fix-website` with roles that only read. For a flow that changes an existing project, the follow-up also settles three things. The first is the working copy each run edits: a separate copy of a local folder, or a clone of a repository named at start. Nothing in the streamer or the orchestrator clones a repository today. The second is how the change comes back: a branch and a diff shown at the sign-off, or a pull request. The third is what the phone shows of the visual check.
 
 **Outside this work**
 
@@ -291,7 +312,7 @@ None.
 
 Paths are relative to the root of the repository named. They were read on 2026-12-17 at the commits shown.
 
-- `threadbase-multi-agent-orchestration` at `3bec5cf`: `src/engine/pipeline.ts` (step kinds as data), `src/engine/run.ts` (the loop, where a rejecting review re-runs only the latest agent step), `src/threadbase/pipeline.ts` (the single spec and its patches), `src/threadbase/orchestrator.ts` (the session workflow, with one child workflow per message), `src/threadbase/stages.ts` (stage from step kind), `src/roles.ts` and `roles.yaml` (roles), `src/runtimes/agent-sdk.ts` (resume, fixed permission mode).
+- `threadbase-multi-agent-orchestration` at `3bec5cf`: `src/engine/pipeline.ts` (step kinds as data), `src/engine/run.ts` (the loop, where a rejecting review re-runs only the latest agent step), `src/threadbase/pipeline.ts` (the single spec and its patches), `src/threadbase/orchestrator.ts` (the session workflow, with one child workflow per message), `src/threadbase/stages.ts` (stage from step kind), `src/roles.ts` and `roles.yaml` (roles), `src/runtimes/agent-sdk.ts` (resume, fixed permission mode, read-only default tools).
 - `threadbase-streamer` at `f6dbbfe`: `src/agent/agent-client.ts` (one workflow type name), `src/agent/agent-config.ts` (`MULTI_AGENT_FLOW`), `src/agent/handle-start-agent-session.ts` (the start call), `src/api/routes/progress.routes.ts` (webhook, stage-to-role map, decision to `permission` message), `cli/mcp/` (four read-only tools), issue #1176 (approval rule for MCP write tools).
 - `threadbase-mobile` at `762f386`: `components/conversation/MultiAgentConversationView.tsx`, `components/terminal/QuestionCard.tsx`, `components/conversation/SubagentSection.tsx`, `hooks/useAllSubagents.ts`.
 - `threadbase-agent-types` 1.1.0: `src/progress.ts`, `src/stage.ts`, `src/signal.ts`.
