@@ -224,21 +224,17 @@ A second example, for a fix or a change to an existing website:
 ```yaml
 name: fix-website
 steps:
-  - { id: inspect, role: inspector }
-  - { id: change,  role: developer }
-  - { id: review,  role: reviewer, onReject: { backTo: change, max: 2 } }
-  - { id: tests,   role: tester,   onReject: { backTo: change, max: 2 } }
-  - id: sign-off
-    ask: "Ship this change?"
-    options:
-      - { label: Approve,         action: continue }
-      - { label: Request changes, action: try again }
-      - { label: Stop,            action: stop }
+  - { id: spec,   role: spec-writer }
+  - { id: fix,    role: developer }
+  - { id: review, role: reviewer, onReject: { backTo: fix, max: 2 } }
+  - { id: tests,  role: tester,   onReject: { backTo: fix, max: 2 } }
 ```
 
-`inspect` reads the site and names the files and the change. `tests` builds the site, runs its tests and checks the changed pages in Playwright. The site is the session's project folder, which the start call already carries. A role on the `agent-sdk` runtime reads that folder with the Read, Grep and Glob tools unless `roles.yaml` gives it more. Until the follow-up work lands (see Scope Boundaries), the roles can only read: the flow reads a site in a local folder and returns a reviewed change as text, and a person leaves `tests` out of the definition. Applying the change, running the tests and starting from a repository belong to that follow-up.
+A person who wants to change an existing site opens a new session on the site's project folder, picks `fix-website` and sends the request as the first message (F1). `spec` reads the site and writes a spec for that request only: what changes, in which files, and what has to stay as it is. `fix` works from that spec. `tests` builds the site, runs its tests and checks the changed pages in Playwright. The steps have the same shape as `build-feature`. The difference is in what `roles.yaml` tells each role to do, because a step carries no instructions of its own. A decision after `spec`, where the person approves the spec before any fix, or a sign-off after `tests`, is one more step in the definition.
 
-- AE11. **Covers R1, R11, R13.** Given `fix-website` on a session whose project folder holds the site, when `review` and `tests` approve and A1 picks "Request changes" at `sign-off` with a note, `change` runs again with the note, `review` and `tests` run again, and `sign-off` reopens. "Approve" ends the run as finished.
+The site is the session's project folder, which the start call already carries. A role on the `agent-sdk` runtime reads that folder with the Read, Grep and Glob tools unless `roles.yaml` gives it more. Until the follow-up work lands (see Scope Boundaries), the roles can only read: the flow reads a site in a local folder and returns the spec and a reviewed change as text, and a person leaves `tests` out of the definition. Applying the change, running the tests and starting from a repository belong to that follow-up.
+
+- AE11. **Covers R1, R11, R13, R28.** Given a new session on the project folder that holds the site, with `fix-website` picked and the request sent as the first message, `spec` writes the spec for that request and `fix` receives it. When `review` rejects, `fix` runs again with the spec and the reviewer's notes, then `review` and `tests` run again. The run ends as finished when both approve.
 
 ### Success Criteria
 
