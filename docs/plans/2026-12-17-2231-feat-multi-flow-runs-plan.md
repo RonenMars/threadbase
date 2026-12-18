@@ -14,7 +14,7 @@ execution: code
 
 - **Objective:** A person adds a new multi-agent flow, with its own steps, roles and step names, by writing a definition. They start it from the phone or through the streamer's MCP tools, and answer its decisions and questions from the phone. No repository needs a code change and the app needs no new release.
 - **Means:** The flow becomes data that travels with the run. The shared types package defines the format, the orchestrator runs any valid definition, the streamer relays step data without interpreting it, and the app draws what the data says.
-- **Product authority:** Ronen Mars, owner of Threadbase. The Key Decisions listed as settled are his. The ones listed as proposed were shown to him and he can overrule them.
+- **Product authority:** Ronen Mars, owner of Threadbase. The Key Decisions listed as settled are the owner's. The ones listed as proposed were shown to the owner, who can overrule them.
 - **Open blockers:** None.
 
 ---
@@ -61,6 +61,8 @@ The engine underneath is already driven by data. `src/engine/pipeline.ts` and `s
 - **A flow is ordered steps, and a step can send the work back to an earlier step.** Governs R1, R12, R13, R14, R15. (session-settled: user-directed — chosen over a task graph with branches that run at the same time: the owner's example needs a forward order and returns to an earlier step.)
 - **Flows come from definition files and can also be submitted when a run starts.** Governs R8, R26. (session-settled: user-directed — chosen over registered definition files only: the owner wants an agent to be able to compose a flow and submit it, subject to validation and permissions.)
 - **Navigation is chats, then the run, then one agent's run, and back.** Governs R30. The owner described this layout. Where an agent step's transcript is stored is still open and is listed under Outstanding Questions.
+- **Every time an agent step runs again, the checking steps after it run again.** Governs R13, R34. (session-settled: user-directed — chosen over reopening the decision with no check in between, as the engine does today, and over letting `default` keep that rule: the owner wants review and tests to run on every new version of the work.)
+- **Roles that edit code or run tests on a real project are follow-up work.** Governs the Success Criteria and the Scope Boundaries. (session-settled: user-approved — chosen over taking those roles and an isolated place to run them into this work: making agents safe on a real project is its own design, and the flow format needs no change when it lands.)
 
 **Proposed, open to overrule**
 
@@ -106,7 +108,7 @@ flowchart TB
 - R10. Every agent and checking step names its role, and the built-in fallback to the two default role names is removed.
 - R11. Each step receives the output of the nearest earlier agent step, along with the original request and the session's history. A checker's notes travel only with a send-back (R13).
 - R12. A checking step can name an earlier agent step to return to and a limit on how many times it may do so. With no target named, the target is the nearest earlier agent step.
-- R13. On reject, the run returns to the target step with the checker's notes and then runs forward again through every step after it, so a fix is reviewed again before it is tested again.
+- R13. On reject, the run returns to the target step with the checker's notes and then runs forward again through every step after it, so a fix is reviewed again before it is tested again. A person's "try again" follows the same rule. On a decision step the run returns to the nearest earlier agent step, and on a "what now?" decision to the checking step's target (R12). From there it runs forward again through every step after it, so each check runs on the changed work before a decision reopens.
 - R14. Each checking step counts its own rejections for the whole run. The count does not reset when the run passes through that step again.
 - R15. When a checking step's limit is used up, the engine opens the existing "what now?" decision. A checking step that states no options gets three: continue anyway, try again, and stop. An option that tries again on the role's stronger model is offered only when the role has one, as today. When the time limit passes with no answer, the run ends as stopped unless a definition file states another option (R1).
 - R16. A role allowed to ask can end a step with a question instead of a result. The engine opens the question to the person as it opens a decision, then resumes the same agent session with the answer. A question nobody answers within 24 hours, the engine's wait for a decision that states no limit, ends the run as stopped. Only roles on the `agent-sdk` runtime can be allowed to ask, because that runtime can resume a session.
@@ -138,7 +140,7 @@ flowchart TB
 
 **Compatibility**
 
-- R34. The `default` flow produces the same events, decisions and outcomes as today's pipeline.
+- R34. The `default` flow produces the same events, decisions and outcomes as today's pipeline, with one intended difference: after "Request changes" at its sign-off, the reviewer checks the new answer before the sign-off reopens (R13).
 - R35. An app build released before this work still shows a run of any flow, using `stage`.
 
 ### Key Flows
@@ -204,22 +206,24 @@ steps:
   - { id: tests,  role: tester,   onReject: { backTo: dev, max: 2 } }
 ```
 
-The `tester` role carries the test tools and the Playwright tools in `roles.yaml`, so one step covers the functional tests and the visual review.
+In this example the `tester` role would carry the test tools and the Playwright tools in `roles.yaml`, so one step covers the functional tests and the visual review. Roles that edit code or run tests on a real project are follow-up work (see Scope Boundaries), so until then the example's roles only write text.
 
 - AE1. **Covers R10, R11, R12, R13.** Given `build-feature`, when `review` rejects once and then approves, and `tests` approves, the steps run in this order: `spec`, `dev`, `review` (reject), `dev` attempt 2 with the reviewer's notes, `review` (approve), `tests` (approve), finished.
 - AE2. **Covers R13, R14.** Given `review` has approved, when `tests` rejects, the run returns to `dev` with the test notes, then runs `review` again, then `tests` again. A reject from `review` on this pass counts against the same limit of 2 it had before.
-- AE3. **Covers R15.** Given `review` has sent the work back twice, when it rejects again, the "what now?" decision opens. "Try again" runs `dev` and `review` once more. "Continue anyway" moves on to `tests`. "Stop" ends the run as stopped.
+- AE3. **Covers R15.** Given `review` has sent the work back twice, when it rejects again, the "what now?" decision opens. "Try again" runs `dev` and `review` once more, and `tests` after `review` approves. "Continue anyway" moves on to `tests`. "Stop" ends the run as stopped.
 - AE4. **Covers R16, R31.** Given the `developer` role may ask, when `dev` ends with the question "Which database?", the phone shows the question card. A1 types an answer, the same `dev` session resumes with it and finishes, and the attempt number does not change.
 - AE5. **Covers R3, R4, R26.** Given a submitted definition that names a role missing from `roles.yaml`, or that carries a tools field, when A2 calls `start_run`, the streamer rejects it with the reason, the phone shows no approval, and no workflow starts.
 - AE6. **Covers R25.** Given a valid `start_run` call, when A1 refuses the approval on the phone, or nobody answers before it expires, `get_run` reports the request as refused or expired and no workflow starts.
 - AE7. **Covers R18, R23.** Given a run waiting on a decision, when the streamer restarts, the app reconnects and shows the steps and the open decision, A1 answers, and the run continues.
 - AE8. **Covers R5, R34, R35.** Given an app build released before this work, when a `build-feature` run and a `default` run are in progress, the old build shows both with its existing stage labels, and the `default` run emits the same events it emits today.
 - AE9. **Covers R29.** Given a flow whose steps have Hebrew and English labels, and one step whose kind was added after the app build was released, when the app is set to Hebrew, the steps show their Hebrew labels and the unknown kind shows as a generic row.
+- AE10. **Covers R13, R34.** Given a `default` run at its sign-off, when A1 picks "Request changes" with a note, the worker runs again with the note, the reviewer checks the new answer, and the sign-off reopens. Given `build-feature` with a sign-off added after `tests`, the same choice runs `dev`, `review` and `tests` again before the sign-off reopens.
 
 ### Success Criteria
 
 - A new flow file, with its own roles and step names, runs from the phone and through `start_run` with no code change in any of the three repositories between adding the file and running it.
 - In those runs, one decision and one agent question are answered from the phone, and one run is stopped.
+- The flows that prove these criteria use roles that only write text. A flow that edits code and runs tests on a real project is not a criterion of this work.
 - `default` runs on the same builds, and an app build released before this work still shows both flows.
 - The replay of the recorded run (R7) passes in all three repositories.
 
@@ -249,6 +253,7 @@ Stages 1 to 4 make a flow defined in a file run from the phone. Stages 5 and 6 b
 - An event journal stored in the streamer. Run state is re-read from the orchestrator (R23).
 - Changing a session's flow after it starts.
 - Tool-permission prompts from agent steps. A role's permissions stay fixed in `roles.yaml`.
+- Roles that edit code or run tests on a real project, and the isolated place they run in. The orchestrator's `roles.code.yaml` is marked for a disposable container or VM today. Until this lands, a flow such as `build-feature` runs with roles that only write text.
 
 **Outside this work**
 
