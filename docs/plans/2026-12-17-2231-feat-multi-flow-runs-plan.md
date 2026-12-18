@@ -353,6 +353,16 @@ Stages 1 to 4 make a flow defined in a file run from the phone. Stages 5 and 6 b
 - The flow name on the MCP tool `list_sessions`.
 - Stopping a run, withdrawing a start request and sending a later message through MCP.
 - A bounded wait on `get_run`.
+- Recordings made by the Playwright `tests` step, once roles can run tests. The step follows these rules:
+  - It records each page it checks at a mobile size (390×844, touch and mobile mode on) and a desktop size (1440×900), in each language the site has.
+  - It takes full-page screenshots at 390, 1024, 1280, 1440 and 1920 wide, with animations turned off.
+  - It starts recording only when nothing is still loading and the page's main content is on screen.
+  - It scrolls smoothly: a steady, continuous scroll moved a few pixels every animation frame, easing in at the start and out at the end, with a short pause at the bottom and a smooth return to the top. It does not jump a third of the screen at a time.
+  - It closes the page before saving its video, since Playwright finishes the file only on close.
+  - It writes an H.264 MP4 (yuv420p, no audio) beside each WebM, and a failed conversion counts as an error.
+  - It writes a `summary.json` listing every file it expects, and a missing or empty file fails the step.
+  - It keeps each run's evidence under `<runs>/<runId>/evidence/{video,shots}` and never wipes an earlier run's.
+  - CI writes placeholder files in place of real recordings, so only real runs record and encode video.
 
 ### Dependencies / Assumptions
 
