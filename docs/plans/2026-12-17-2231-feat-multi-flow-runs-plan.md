@@ -1396,7 +1396,7 @@ Across repositories, one manual pass per phase on a real phone and a local stack
 
 ## Definition of Done
 
-- Every requirement from R1 to R54 is covered by a passing test that its unit names, and AE1 to AE28 each have a test scenario.
+- Every requirement from R1 to R55 is covered by a passing test that its unit names, and AE1 to AE28 each have a test scenario.
 - `default` emits the same events as today's pipeline, shown by the comparison test, with the two intended differences in R34 and R49.
 - Every history recorded from today's code still replays, and so does every history U10 recorded from the new run workflow.
 - The recorded `build-feature` run replays in the orchestrator, the streamer and the app.
